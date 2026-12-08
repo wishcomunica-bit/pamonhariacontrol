@@ -2,12 +2,17 @@ import { useMemo, useState } from 'react';
 import { Download, ExternalLink, FileSpreadsheet, Search, Trash2 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { MONTH_NAMES_PT, MonthlyClosing } from '../types/domain';
-import { formatCentsBRL, formatDateTimeBR, formatMonthYearPT } from '../utils/finance';
+import {
+  formatCentsBRL,
+  formatClosingPeriodLabel,
+  formatDateTimeBR,
+  getClosingDateRange,
+} from '../utils/finance';
 import { generateClosingPdf } from '../utils/pdfGenerator';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface HistoryViewProps {
-  onOpenClosing: (clientId: string, month: number, year: number) => void;
+  onOpenClosing: (clientId: string, startDate: string, endDate: string) => void;
 }
 
 export function HistoryView({ onOpenClosing }: HistoryViewProps) {
@@ -59,7 +64,7 @@ export function HistoryView({ onOpenClosing }: HistoryViewProps) {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Histórico de fechamentos</h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          Consulte fechamentos mensais anteriores e baixe novamente os demonstrativos em PDF.
+          Consulte fechamentos por período ou mensais e baixe novamente os demonstrativos em PDF.
         </p>
       </div>
 
@@ -129,6 +134,8 @@ export function HistoryView({ onOpenClosing }: HistoryViewProps) {
         <div className="space-y-3">
           {filtered.map((closing) => {
             const finalized = closing.status === 'finalized';
+            const range = getClosingDateRange(closing);
+            const periodLabel = formatClosingPeriodLabel(range.startDate, range.endDate);
             return (
               <article
                 key={closing.id}
@@ -140,9 +147,7 @@ export function HistoryView({ onOpenClosing }: HistoryViewProps) {
                       {closing.clientNameSnapshot}
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2">
-                      <span className="font-semibold text-slate-700">
-                        {formatMonthYearPT(closing.month, closing.year)}
-                      </span>
+                      <span className="font-semibold text-slate-700">{periodLabel}</span>
                       <span aria-hidden="true">·</span>
                       <span className={finalized ? 'text-brand-800 font-semibold' : 'text-amber-700 font-semibold'}>
                         {finalized ? 'FINALIZADO' : 'REABERTO'}
@@ -190,7 +195,7 @@ export function HistoryView({ onOpenClosing }: HistoryViewProps) {
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => onOpenClosing(closing.clientId, closing.month, closing.year)}
+                    onClick={() => onOpenClosing(closing.clientId, range.startDate, range.endDate)}
                     className="min-h-[40px] px-3.5 py-2 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -225,7 +230,10 @@ export function HistoryView({ onOpenClosing }: HistoryViewProps) {
         title="Excluir fechamento do histórico?"
         description={
           confirmDelete
-            ? `Esta ação excluirá o registro de fechamento ${confirmDelete.closingCode} (${confirmDelete.clientNameSnapshot} — ${formatMonthYearPT(confirmDelete.month, confirmDelete.year)}). Os lançamentos diários continuarão preservados.`
+            ? (() => {
+                const range = getClosingDateRange(confirmDelete);
+                return `Esta ação excluirá o registro de fechamento ${confirmDelete.closingCode} (${confirmDelete.clientNameSnapshot} — ${formatClosingPeriodLabel(range.startDate, range.endDate)}). Os lançamentos diários continuarão preservados.`;
+              })()
             : ''
         }
         confirmLabel="Excluir fechamento"

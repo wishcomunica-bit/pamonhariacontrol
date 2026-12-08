@@ -7,11 +7,12 @@ import {
 } from '../types/domain';
 import {
   formatCentsBRL,
+  formatClosingPeriodLabel,
   formatDateBR,
-  formatDateTimeBR,
-  formatMonthYearPT,
+  getClosingDateRange,
+  getTodaySaoPauloISO,
+  isFullMonthRange,
 } from './finance';
-
 import {
   getCustomLogoDataUrl,
   isDefaultLogoKnownBroken,
@@ -39,7 +40,10 @@ async function loadLogoPreservingAspect(): Promise<LoadedLogo | null> {
   if (custom) {
     try {
       const dims = await measureImage(custom);
-      const format = custom.startsWith('data:image/jpeg') || custom.startsWith('data:image/jpg') ? 'JPEG' : 'PNG';
+      const format =
+        custom.startsWith('data:image/jpeg') || custom.startsWith('data:image/jpg')
+          ? 'JPEG'
+          : 'PNG';
       return { dataUrl: custom, format, width: dims.width, height: dims.height };
     } catch {
       return null;
@@ -78,6 +82,10 @@ export interface GeneratedPdfResult {
   filename: string;
 }
 
+/**
+ * Generates a clean, simplified PDF statement focused on quick reading
+ * and sharing with the client.
+ */
 export async function generateClosingPdf(
   params: GenerateClosingPdfParams,
 ): Promise<GeneratedPdfResult> {
@@ -93,34 +101,38 @@ export async function generateClosingPdf(
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 14;
+  const marginX = 16;
   const contentWidth = pageWidth - marginX * 2;
-  const generatedAtStr = formatDateTimeBR(new Date());
-  const periodLabel = formatMonthYearPT(closing.month, closing.year);
+
+  const range = getClosingDateRange(closing);
+  const periodLabel = formatClosingPeriodLabel(range.startDate, range.endDate);
+  const issuedDateStr = formatDateBR(getTodaySaoPauloISO());
 
   const brandDark: [number, number, number] = [10, 83, 48];
   const brandMid: [number, number, number] = [18, 126, 71];
-  const brandSoftBg: [number, number, number] = [240, 249, 244];
-  const slateText: [number, number, number] = [15, 31, 23];
-  const mutedText: [number, number, number] = [94, 113, 102];
+  const brandSoftBg: [number, number, number] = [242, 249, 245];
+  const slateText: [number, number, number] = [20, 34, 27];
+  const mutedText: [number, number, number] = [96, 114, 104];
   const dangerText: [number, number, number] = [185, 28, 28];
   const dangerSoftBg: [number, number, number] = [254, 242, 242];
-  const borderGray: [number, number, number] = [220, 230, 224];
+  const borderGray: [number, number, number] = [224, 232, 227];
 
   // =========================================================================
-  // CABEÇALHO
+  // CABEÇALHO SIMPLIFICADO
   // =========================================================================
+  const headerTop = 14;
+  const headerHeight = 27;
   doc.setFillColor(...brandSoftBg);
-  doc.roundedRect(marginX, 12, contentWidth, 34, 3, 3, 'F');
+  doc.roundedRect(marginX, headerTop, contentWidth, headerHeight, 2.5, 2.5, 'F');
   doc.setDrawColor(...borderGray);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(marginX, 12, contentWidth, 34, 3, 3, 'S');
+  doc.setLineWidth(0.25);
+  doc.roundedRect(marginX, headerTop, contentWidth, headerHeight, 2.5, 2.5, 'S');
 
   const logo = await loadLogoPreservingAspect();
-  let textStartX = marginX + 6;
+  let textStartX = marginX + 5;
   if (logo) {
-    const maxW = 32;
-    const maxH = 22;
+    const maxW = 24;
+    const maxH = 18;
     const ratio = logo.width / logo.height;
     let drawW = maxW;
     let drawH = drawW / ratio;
@@ -128,73 +140,75 @@ export async function generateClosingPdf(
       drawH = maxH;
       drawW = drawH * ratio;
     }
-    const logoY = 12 + (34 - drawH) / 2;
+    const logoY = headerTop + (headerHeight - drawH) / 2;
     try {
       doc.addImage(logo.dataUrl, logo.format, marginX + 5, logoY, drawW, drawH, undefined, 'FAST');
-      textStartX = marginX + 5 + drawW + 6;
+      textStartX = marginX + 5 + drawW + 5;
     } catch {
-      textStartX = marginX + 6;
+      textStartX = marginX + 5;
     }
   } else {
     doc.setFillColor(...brandDark);
-    doc.roundedRect(marginX + 5, 20, 18, 18, 3, 3, 'F');
+    doc.roundedRect(marginX + 5, headerTop + 6, 15, 15, 2.5, 2.5, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(10);
     doc.setTextColor(255, 255, 255);
-    doc.text('FP', marginX + 14, 31.2, { align: 'center' });
-    textStartX = marginX + 28;
+    doc.text('SR', marginX + 12.5, headerTop + 15, { align: 'center' });
+    textStartX = marginX + 24;
   }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
+  doc.setFontSize(12);
   doc.setTextColor(...brandDark);
-  doc.text(companyName, textStartX, 22, { maxWidth: 92 });
+  doc.text(companyName, textStartX, headerTop + 8.5, { maxWidth: 94 });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(...slateText);
-  doc.text('FECHAMENTO MENSAL', textStartX, 28.5);
+  doc.text(`Cliente: ${closing.clientNameSnapshot}`, textStartX, headerTop + 15.2, {
+    maxWidth: 96,
+  });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   doc.setTextColor(...mutedText);
-  doc.text(`Cliente: ${closing.clientNameSnapshot}`, textStartX, 34.5, { maxWidth: 92 });
-  doc.text(`Período: ${periodLabel}`, textStartX, 40);
+  doc.text(`Período: ${periodLabel}`, textStartX, headerTop + 21.2, { maxWidth: 100 });
 
-  // Right side header metadata
+  // Right metadata
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(9.5);
   doc.setTextColor(...brandDark);
-  doc.text(`Código: ${closing.closingCode}`, pageWidth - marginX - 5, 22, { align: 'right' });
+  doc.text('FECHAMENTO', pageWidth - marginX - 5, headerTop + 9, { align: 'right' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...mutedText);
-  doc.text(`Status: ${closing.status === 'finalized' ? 'FINALIZADO' : 'EM CONFERÊNCIA'}`, pageWidth - marginX - 5, 28, { align: 'right' });
-  doc.text(`Emitido em: ${generatedAtStr}`, pageWidth - marginX - 5, 34, { align: 'right' });
-  if (closing.finalizedAt) {
-    doc.text(`Fechado em: ${formatDateTimeBR(closing.finalizedAt)}`, pageWidth - marginX - 5, 40, { align: 'right' });
-  }
+  doc.text(`Emissão: ${issuedDateStr}`, pageWidth - marginX - 5, headerTop + 15.2, {
+    align: 'right',
+  });
+  doc.text(
+    closing.status === 'finalized' ? 'Finalizado' : 'Em conferência',
+    pageWidth - marginX - 5,
+    headerTop + 21.2,
+    { align: 'right' },
+  );
 
-  let cursorY = 54;
+  let cursorY = headerTop + headerHeight + 9;
 
   const ensureSpace = (neededMm: number) => {
-    if (cursorY + neededMm > pageHeight - 24) {
+    if (cursorY + neededMm > pageHeight - 20) {
       doc.addPage();
       cursorY = 18;
     }
   };
 
-  const drawSectionTitle = (title: string) => {
-    ensureSpace(16);
+  const drawLabel = (title: string, color: [number, number, number] = brandDark) => {
+    ensureSpace(14);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.setTextColor(...brandDark);
+    doc.setFontSize(10);
+    doc.setTextColor(...color);
     doc.text(title, marginX, cursorY);
-    doc.setDrawColor(...brandMid);
-    doc.setLineWidth(0.5);
-    doc.line(marginX, cursorY + 1.8, pageWidth - marginX, cursorY + 1.8);
-    cursorY += 5.5;
+    cursorY += 3.5;
   };
 
   const getLastTableY = () => {
@@ -203,43 +217,45 @@ export async function generateClosingPdf(
   };
 
   // =========================================================================
-  // 1. RESUMO DAS VENDAS
+  // VENDAS
   // =========================================================================
-  drawSectionTitle('1. Resumo das vendas');
+  drawLabel('Vendas');
 
   if (closing.salesSummary.length === 0) {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(9);
     doc.setTextColor(...mutedText);
-    doc.text('Nenhuma venda registrada neste período.', marginX, cursorY + 3);
+    doc.text('Nenhuma venda registrada no período.', marginX, cursorY + 3.5);
     cursorY += 10;
   } else {
     autoTable(doc, {
       startY: cursorY,
-      margin: { left: marginX, right: marginX, bottom: 22 },
+      margin: { left: marginX, right: marginX, bottom: 20 },
       showHead: 'everyPage',
       rowPageBreak: 'avoid',
-      theme: 'grid',
+      theme: 'plain',
       styles: {
         font: 'helvetica',
-        fontSize: 8.8,
-        cellPadding: 2.6,
+        fontSize: 9,
+        cellPadding: { top: 2.6, bottom: 2.6, left: 2.5, right: 2.5 },
         textColor: slateText,
         lineColor: borderGray,
-        lineWidth: 0.2,
+        lineWidth: { bottom: 0.2 },
       },
       headStyles: {
-        fillColor: brandDark,
-        textColor: [255, 255, 255],
+        fillColor: brandSoftBg,
+        textColor: brandDark,
         fontStyle: 'bold',
+        lineWidth: { bottom: 0.4 },
+        lineColor: brandMid,
       },
       columnStyles: {
         0: { halign: 'left' },
-        1: { halign: 'right', cellWidth: 28 },
-        2: { halign: 'right', cellWidth: 34 },
+        1: { halign: 'right', cellWidth: 26 },
+        2: { halign: 'right', cellWidth: 32 },
         3: { halign: 'right', cellWidth: 34, fontStyle: 'bold' },
       },
-      head: [['Produto', 'Quantidade', 'Valor unitário', 'Valor total']],
+      head: [['Produto', 'Qtd.', 'Unitário', 'Total']],
       body: closing.salesSummary.map((row) => [
         row.productName,
         `${row.quantity} ${row.unit}`,
@@ -248,124 +264,71 @@ export async function generateClosingPdf(
       ]),
       foot: [
         [
-          'Total bruto das vendas',
-          `${closing.totalSoldQuantity} itens`,
+          'Subtotal vendas',
+          `${closing.totalSoldQuantity} un`,
           '',
           formatCentsBRL(closing.grossSalesCents),
         ],
       ],
       footStyles: {
-        fillColor: brandSoftBg,
+        fillColor: [248, 250, 249],
         textColor: brandDark,
         fontStyle: 'bold',
+        lineWidth: { top: 0.3, bottom: 0 },
+      },
+      didParseCell: (data) => {
+        if (data.column.index >= 1) {
+          data.cell.styles.halign = 'right';
+        }
       },
     });
     cursorY = getLastTableY() + 8;
   }
 
   // =========================================================================
-  // 2. MOVIMENTAÇÕES DIÁRIAS (VENDAS CRONOLÓGICAS)
+  // TROCAS (somente se houver)
   // =========================================================================
-  drawSectionTitle('2. Movimentações diárias (Vendas)');
+  if (closing.exchangesSummary.length > 0) {
+    drawLabel('Trocas (desconto)', dangerText);
 
-  const dailySales = closing.dailyTransactionsSnapshot.filter((t) => t.type === 'sale');
-  if (dailySales.length === 0) {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
-    doc.setTextColor(...mutedText);
-    doc.text('Nenhuma movimentação diária de venda no período.', marginX, cursorY + 3);
-    cursorY += 10;
-  } else {
     autoTable(doc, {
       startY: cursorY,
-      margin: { left: marginX, right: marginX, bottom: 22 },
+      margin: { left: marginX, right: marginX, bottom: 20 },
       showHead: 'everyPage',
       rowPageBreak: 'avoid',
-      theme: 'striped',
+      theme: 'plain',
       styles: {
         font: 'helvetica',
-        fontSize: 8.4,
-        cellPadding: 2.3,
+        fontSize: 9,
+        cellPadding: { top: 2.4, bottom: 2.4, left: 2.5, right: 2.5 },
         textColor: slateText,
         lineColor: borderGray,
-        lineWidth: 0.15,
+        lineWidth: { bottom: 0.2 },
       },
       headStyles: {
-        fillColor: [30, 64, 48],
-        textColor: [255, 255, 255],
+        fillColor: dangerSoftBg,
+        textColor: dangerText,
         fontStyle: 'bold',
+        lineWidth: { bottom: 0.4 },
+        lineColor: dangerText,
       },
       columnStyles: {
-        0: { halign: 'left', cellWidth: 24 },
-        1: { halign: 'left' },
-        2: { halign: 'right', cellWidth: 26 },
-        3: { halign: 'right', cellWidth: 32 },
-        4: { halign: 'right', cellWidth: 32, fontStyle: 'bold' },
+        0: { halign: 'left' },
+        1: { halign: 'right', cellWidth: 26 },
+        2: { halign: 'right', cellWidth: 32 },
+        3: { halign: 'right', cellWidth: 34, textColor: dangerText, fontStyle: 'bold' },
       },
-      head: [['Data', 'Produto', 'Quantidade', 'Valor unitário', 'Valor total']],
-      body: dailySales.map((item) => [
-        formatDateBR(item.date),
-        item.notes ? `${item.productName} (${item.notes})` : item.productName,
-        `${item.quantity} ${item.unit}`,
-        formatCentsBRL(item.unitPriceCents),
-        formatCentsBRL(item.totalCents),
-      ]),
-    });
-    cursorY = getLastTableY() + 8;
-  }
-
-  // =========================================================================
-  // 3. TROCAS E DESCONTOS
-  // =========================================================================
-  drawSectionTitle('3. Trocas e descontos');
-
-  const dailyExchanges = closing.dailyTransactionsSnapshot.filter((t) => t.type === 'exchange');
-  if (dailyExchanges.length === 0) {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
-    doc.setTextColor(...mutedText);
-    doc.text('Nenhuma troca registrada neste período.', marginX, cursorY + 3);
-    cursorY += 10;
-  } else {
-    autoTable(doc, {
-      startY: cursorY,
-      margin: { left: marginX, right: marginX, bottom: 22 },
-      showHead: 'everyPage',
-      rowPageBreak: 'avoid',
-      theme: 'grid',
-      styles: {
-        font: 'helvetica',
-        fontSize: 8.5,
-        cellPadding: 2.4,
-        textColor: slateText,
-        lineColor: borderGray,
-        lineWidth: 0.2,
-      },
-      headStyles: {
-        fillColor: [153, 27, 27],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-      },
-      columnStyles: {
-        0: { halign: 'left', cellWidth: 24 },
-        1: { halign: 'left' },
-        2: { halign: 'right', cellWidth: 26 },
-        3: { halign: 'right', cellWidth: 32 },
-        4: { halign: 'right', cellWidth: 34, textColor: dangerText, fontStyle: 'bold' },
-      },
-      head: [['Data', 'Produto', 'Qtd. devolvida', 'Valor unitário', 'Valor descontado']],
-      body: dailyExchanges.map((item) => [
-        formatDateBR(item.date),
-        item.notes ? `${item.productName} (${item.notes})` : item.productName,
-        `${item.quantity} ${item.unit}`,
-        formatCentsBRL(item.unitPriceCents),
-        `- ${formatCentsBRL(item.totalCents)}`,
+      head: [['Produto', 'Qtd.', 'Unitário', 'Desconto']],
+      body: closing.exchangesSummary.map((row) => [
+        row.productName,
+        `${row.quantity} ${row.unit}`,
+        formatCentsBRL(row.unitPriceCents),
+        `- ${formatCentsBRL(row.totalCents)}`,
       ]),
       foot: [
         [
-          'Total de trocas',
-          '',
-          `${closing.totalExchangedQuantity} itens`,
+          'Subtotal trocas',
+          `${closing.totalExchangedQuantity} un`,
           '',
           `- ${formatCentsBRL(closing.exchangesCents)}`,
         ],
@@ -374,156 +337,155 @@ export async function generateClosingPdf(
         fillColor: dangerSoftBg,
         textColor: dangerText,
         fontStyle: 'bold',
+        lineWidth: { top: 0.3, bottom: 0 },
+      },
+      didParseCell: (data) => {
+        if (data.column.index >= 1) {
+          data.cell.styles.halign = 'right';
+        }
       },
     });
     cursorY = getLastTableY() + 8;
   }
 
   // =========================================================================
-  // 4. ADIÇÕES AO FECHAMENTO
+  // ADIÇÕES (somente se houver)
   // =========================================================================
-  drawSectionTitle('4. Adições ao fechamento');
+  if (closing.additionsSnapshot.length > 0) {
+    drawLabel('Adições');
 
-  if (closing.additionsSnapshot.length === 0) {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
-    doc.setTextColor(...mutedText);
-    doc.text('Nenhuma adição manual ou ajuste financeiro neste período.', marginX, cursorY + 3);
-    cursorY += 10;
-  } else {
     autoTable(doc, {
       startY: cursorY,
-      margin: { left: marginX, right: marginX, bottom: 22 },
+      margin: { left: marginX, right: marginX, bottom: 20 },
       showHead: 'everyPage',
       rowPageBreak: 'avoid',
-      theme: 'grid',
+      theme: 'plain',
       styles: {
         font: 'helvetica',
-        fontSize: 8.5,
-        cellPadding: 2.4,
+        fontSize: 9,
+        cellPadding: { top: 2.4, bottom: 2.4, left: 2.5, right: 2.5 },
         textColor: slateText,
         lineColor: borderGray,
-        lineWidth: 0.2,
+        lineWidth: { bottom: 0.2 },
       },
       headStyles: {
-        fillColor: [21, 128, 61],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-      },
-      columnStyles: {
-        0: { halign: 'left' },
-        1: { halign: 'right', cellWidth: 24 },
-        2: { halign: 'right', cellWidth: 32 },
-        3: { halign: 'right', cellWidth: 34, fontStyle: 'bold' },
-      },
-      head: [['Produto / Descrição', 'Quantidade', 'Valor unitário', 'Valor adicionado']],
-      body: closing.additionsSnapshot.map((add) => [
-        add.type === 'product_addition'
-          ? `${add.productName} — ${add.description}`
-          : `[Ajuste financeiro] ${add.description}`,
-        String(add.quantity),
-        formatCentsBRL(add.unitPriceCents),
-        `+ ${formatCentsBRL(add.totalCents)}`,
-      ]),
-      foot: [
-        [
-          'Total das adições',
-          '',
-          '',
-          `+ ${formatCentsBRL(closing.additionsCents)}`,
-        ],
-      ],
-      footStyles: {
         fillColor: brandSoftBg,
         textColor: brandDark,
         fontStyle: 'bold',
+        lineWidth: { bottom: 0.4 },
+        lineColor: brandMid,
+      },
+      columnStyles: {
+        0: { halign: 'left' },
+        1: { halign: 'right', cellWidth: 22 },
+        2: { halign: 'right', cellWidth: 34, fontStyle: 'bold', textColor: brandDark },
+      },
+      head: [['Descrição', 'Qtd.', 'Valor']],
+      body: closing.additionsSnapshot.map((add) => [
+        add.type === 'product_addition'
+          ? `${add.productName} (${add.description})`
+          : add.description,
+        String(add.quantity),
+        `+ ${formatCentsBRL(add.totalCents)}`,
+      ]),
+      foot: [['Subtotal adições', '', `+ ${formatCentsBRL(closing.additionsCents)}`]],
+      footStyles: {
+        fillColor: [248, 250, 249],
+        textColor: brandDark,
+        fontStyle: 'bold',
+        lineWidth: { top: 0.3, bottom: 0 },
+      },
+      didParseCell: (data) => {
+        if (data.column.index >= 1) {
+          data.cell.styles.halign = 'right';
+        }
       },
     });
     cursorY = getLastTableY() + 8;
   }
 
   // =========================================================================
-  // 5. RESUMO FINANCEIRO FINAL
+  // RESUMO FINAL COMPACTO
   // =========================================================================
-  ensureSpace(64);
-  drawSectionTitle('5. Resumo financeiro');
+  ensureSpace(44);
 
-  const summaryRows: [string, string][] = [
-    ['Total bruto das vendas', formatCentsBRL(closing.grossSalesCents)],
-    ['Total das adições ao fechamento', `+ ${formatCentsBRL(closing.additionsCents)}`],
-    ['Total de trocas (descontos)', `- ${formatCentsBRL(closing.exchangesCents)}`],
-    ['Quantidade total de produtos vendidos', `${closing.totalSoldQuantity} unidades`],
-    ['Quantidade total de produtos trocados', `${closing.totalExchangedQuantity} unidades`],
-    ['Valor total descontado', formatCentsBRL(closing.exchangesCents)],
+  const summaryRows: { label: string; value: string; color: [number, number, number] }[] = [
+    { label: 'Total de vendas', value: formatCentsBRL(closing.grossSalesCents), color: slateText },
   ];
+  if (closing.additionsCents > 0) {
+    summaryRows.push({
+      label: 'Adições (+)',
+      value: `+ ${formatCentsBRL(closing.additionsCents)}`,
+      color: brandMid,
+    });
+  }
+  if (closing.exchangesCents > 0) {
+    summaryRows.push({
+      label: 'Trocas (-)',
+      value: `- ${formatCentsBRL(closing.exchangesCents)}`,
+      color: dangerText,
+    });
+  }
 
-  autoTable(doc, {
-    startY: cursorY,
-    margin: { left: marginX, right: marginX, bottom: 22 },
-    theme: 'plain',
-    styles: {
-      font: 'helvetica',
-      fontSize: 9.2,
-      cellPadding: 2.4,
-      textColor: slateText,
-    },
-    columnStyles: {
-      0: { halign: 'left', fontStyle: 'normal' },
-      1: { halign: 'right', fontStyle: 'bold', cellWidth: 48 },
-    },
-    body: summaryRows,
-    didParseCell: (hookData) => {
-      if (hookData.row.index === 2 && hookData.column.index === 1) {
-        hookData.cell.styles.textColor = dangerText;
-      }
-      if (hookData.row.index === 1 && hookData.column.index === 1) {
-        hookData.cell.styles.textColor = brandMid;
-      }
-    },
-  });
+  if (summaryRows.length > 1) {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: marginX, right: marginX, bottom: 20 },
+      theme: 'plain',
+      styles: {
+        font: 'helvetica',
+        fontSize: 9.5,
+        cellPadding: { top: 2, bottom: 2, left: 2, right: 2 },
+        textColor: slateText,
+      },
+      columnStyles: {
+        0: { halign: 'left' },
+        1: { halign: 'right', fontStyle: 'bold', cellWidth: 46 },
+      },
+      body: summaryRows.map((r) => [r.label, r.value]),
+      didParseCell: (hookData) => {
+        if (hookData.column.index === 1) {
+          const row = summaryRows[hookData.row.index];
+          if (row) hookData.cell.styles.textColor = row.color;
+        }
+      },
+    });
+    cursorY = getLastTableY() + 4;
+  }
 
-  cursorY = getLastTableY() + 4;
-  ensureSpace(22);
-
-  // Destaque do Valor Líquido Final
+  ensureSpace(20);
   doc.setFillColor(...brandDark);
-  doc.roundedRect(marginX, cursorY, contentWidth, 16, 2.5, 2.5, 'F');
+  doc.roundedRect(marginX, cursorY, contentWidth, 15, 2.5, 2.5, 'F');
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
+  doc.setFontSize(10);
   doc.setTextColor(220, 245, 232);
-  doc.text('VALOR LÍQUIDO FINAL A RECEBER', marginX + 6, cursorY + 10);
+  doc.text('TOTAL A PAGAR', marginX + 6, cursorY + 9.4);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(255, 255, 255);
-  doc.text(formatCentsBRL(closing.netTotalCents), pageWidth - marginX - 6, cursorY + 10.5, {
+  doc.text(formatCentsBRL(closing.netTotalCents), pageWidth - marginX - 6, cursorY + 10, {
     align: 'right',
   });
 
   // =========================================================================
-  // RODAPÉ EM TODAS AS PÁGINAS
+  // RODAPÉ MINIMALISTA
   // =========================================================================
   const totalPages = doc.getNumberOfPages();
   for (let page = 1; page <= totalPages; page++) {
     doc.setPage(page);
     doc.setDrawColor(...borderGray);
-    doc.setLineWidth(0.25);
-    doc.line(marginX, pageHeight - 16, pageWidth - marginX, pageHeight - 16);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pageHeight - 14, pageWidth - marginX, pageHeight - 14);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(...mutedText);
-    doc.text(
-      `${companyName} · Fechamento Padronharia · Código ${closing.closingCode}`,
-      marginX,
-      pageHeight - 11,
-    );
-    doc.text(
-      `Emissão: ${generatedAtStr} · Página ${page} de ${totalPages}`,
-      pageWidth - marginX,
-      pageHeight - 11,
-      { align: 'right' },
-    );
+    doc.text(`${companyName} · ${periodLabel}`, marginX, pageHeight - 9.5);
+    doc.text(`Página ${page}/${totalPages}`, pageWidth - marginX, pageHeight - 9.5, {
+      align: 'right',
+    });
   }
 
   const safeClient = closing.clientNameSnapshot
@@ -532,8 +494,11 @@ export async function generateClosingPdf(
     .replace(/[^a-zA-Z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
     .toLowerCase();
-  const filename = `fechamento-${safeClient || 'cliente'}-${closing.year}-${String(closing.month).padStart(2, '0')}.pdf`;
-  const blob = doc.output('blob');
 
+  const filename = isFullMonthRange(range.startDate, range.endDate)
+    ? `fechamento-${safeClient || 'cliente'}-${closing.year}-${String(closing.month).padStart(2, '0')}.pdf`
+    : `fechamento-${safeClient || 'cliente'}-${range.startDate}-a-${range.endDate}.pdf`;
+
+  const blob = doc.output('blob');
   return { doc, blob, filename };
 }

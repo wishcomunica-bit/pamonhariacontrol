@@ -235,6 +235,8 @@ test('Validações de moeda, quantidades negativas, datas BR e bloqueio de fecha
     closingCode: 'FP-202612-CLI01',
     clientId: 'cli_01',
     clientNameSnapshot: 'Cliente 01',
+    startDate: '2026-12-01',
+    endDate: '2026-12-31',
     month: 12,
     year: 2026,
     status: 'finalized',
@@ -259,4 +261,137 @@ test('Validações de moeda, quantidades negativas, datas BR e bloqueio de fecha
   assert.ok(isPeriodLockedByClosing([lockedClosing], 'cli_01', 2026, 12));
   assert.equal(isPeriodLockedByClosing([lockedClosing], 'cli_02', 2026, 12), null);
   assert.equal(isPeriodLockedByClosing([lockedClosing], 'cli_01', 2026, 11), null);
+});
+
+test('TESTE 9 — Fechamento por período personalizado (ex.: dia 10 ao dia 26) filtra e trava datas exatas', async () => {
+  const {
+    buildPeriodClosingId,
+    consolidateClosingByPeriod,
+    formatClosingPeriodLabel,
+    isDateLockedByClosing,
+  } = await import('./finance');
+
+  const txs: Transaction[] = [
+    // Fora do período (antes do dia 10)
+    { id: 'tx_before', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-09', year: 2026, month: 12, quantity: 100, unitPriceCents: 500, totalCents: 50000, type: 'sale', notes: '', createdAt: 1, updatedAt: 1 },
+    // Dentro do período (dia 10 e dia 26)
+    { id: 'tx_in_1', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-10', year: 2026, month: 12, quantity: 10, unitPriceCents: 500, totalCents: 5000, type: 'sale', notes: '', createdAt: 2, updatedAt: 2 },
+    { id: 'tx_in_2', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-26', year: 2026, month: 12, quantity: 4, unitPriceCents: 500, totalCents: 2000, type: 'sale', notes: '', createdAt: 3, updatedAt: 3 },
+    { id: 'tx_in_ex', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-18', year: 2026, month: 12, quantity: 1, unitPriceCents: 500, totalCents: 500, type: 'exchange', notes: '', createdAt: 4, updatedAt: 4 },
+    // Fora do período (depois do dia 26)
+    { id: 'tx_after', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-27', year: 2026, month: 12, quantity: 50, unitPriceCents: 500, totalCents: 25000, type: 'sale', notes: '', createdAt: 5, updatedAt: 5 },
+  ];
+
+  const consolidated = consolidateClosingByPeriod({
+    clientId: 'cli_01',
+    startDate: '2026-12-10',
+    endDate: '2026-12-26',
+    transactions: txs,
+    adjustments: [],
+  });
+
+  assert.equal(consolidated.closingId, buildPeriodClosingId('cli_01', '2026-12-10', '2026-12-26'));
+  assert.equal(consolidated.grossSalesCents, 7000);
+  assert.equal(consolidated.exchangesCents, 500);
+  assert.equal(consolidated.netTotalCents, 6500);
+  assert.equal(consolidated.totalSoldQuantity, 14);
+  assert.equal(consolidated.totalExchangedQuantity, 1);
+  assert.equal(formatClosingPeriodLabel('2026-12-10', '2026-12-26'), '10/12/2026 a 26/12/2026');
+
+  const finalizedRange: MonthlyClosing = {
+    id: consolidated.closingId,
+    ownerId: OWNER,
+    closingCode: 'FP-1012-2612-CLI01',
+    clientId: 'cli_01',
+    clientNameSnapshot: 'Cliente 01',
+    startDate: '2026-12-10',
+    endDate: '2026-12-26',
+    month: 12,
+    year: 2026,
+    status: 'finalized',
+    grossSalesCents: 7000,
+    additionsCents: 0,
+    exchangesCents: 500,
+    netTotalCents: 6500,
+    totalSoldQuantity: 14,
+    totalExchangedQuantity: 1,
+    salesSummary: [],
+    exchangesSummary: [],
+    dailyTransactionsSnapshot: [],
+    additionsSnapshot: [],
+    finalizedAt: Date.now(),
+    finalizedByUid: OWNER,
+    finalizedByEmail: 'admin@padronharia.com',
+    reopenedCount: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  assert.equal(isDateLockedByClosing([finalizedRange], 'cli_01', '2026-12-09'), null);
+  assert.ok(isDateLockedByClosing([finalizedRange], 'cli_01', '2026-12-10'));
+  assert.ok(isDateLockedByClosing([finalizedRange], 'cli_01', '2026-12-26'));
+  assert.equal(isDateLockedByClosing([finalizedRange], 'cli_01', '2026-12-27'), null);
+  assert.throws(() =>
+    consolidateClosingByPeriod({
+      clientId: 'cli_01',
+      startDate: '2026-12-26',
+      endDate: '2026-12-10',
+      transactions: txs,
+      adjustments: [],
+    }),
+  );
+});
+
+test('TESTE 10 — Loja física calcula vendas, sobras e aproveitamento diário corretamente', async () => {
+  const { calculateStoreEntryTotalCents, computeStoreMetrics } = await import('./finance');
+
+  assert.equal(calculateStoreEntryTotalCents(15, 3, 1000), 15000);
+  assert.equal(calculateStoreEntryTotalCents(0, 4, 1000), 0);
+  assert.throws(() => calculateStoreEntryTotalCents(0, 0, 1000));
+  assert.throws(() => calculateStoreEntryTotalCents(-1, 2, 1000));
+  assert.throws(() => calculateStoreEntryTotalCents(5, -2, 1000));
+
+  const summary = computeStoreMetrics([
+    {
+      id: 'st_1',
+      ownerId: OWNER,
+      storeProductId: 'sp_1',
+      productNameSnapshot: 'Pamonha Doce',
+      unitSnapshot: 'un',
+      date: '2026-12-15',
+      year: 2026,
+      month: 12,
+      soldQuantity: 15,
+      leftoverQuantity: 5,
+      unitPriceCents: 1000,
+      totalSalesCents: 15000,
+      notes: '',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'st_2',
+      ownerId: OWNER,
+      storeProductId: 'sp_2',
+      productNameSnapshot: 'Curau',
+      unitSnapshot: 'un',
+      date: '2026-12-15',
+      year: 2026,
+      month: 12,
+      soldQuantity: 10,
+      leftoverQuantity: 0,
+      unitPriceCents: 800,
+      totalSalesCents: 8000,
+      notes: '',
+      createdAt: 2,
+      updatedAt: 2,
+    },
+  ]);
+
+  assert.equal(summary.totalSalesCents, 23000);
+  assert.equal(summary.totalSoldQuantity, 25);
+  assert.equal(summary.totalLeftoverQuantity, 5);
+  assert.equal(summary.sellThroughPercent, 83);
+  assert.equal(summary.dailyGroups.length, 1);
+  assert.equal(summary.dailyGroups[0].entries.length, 2);
 });

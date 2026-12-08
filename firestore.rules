@@ -75,6 +75,20 @@ service cloud.firestore {
       return clientId + '_' + string(year) + '_' + (month < 10 ? '0' + string(month) : string(month));
     }
 
+    function expectedPeriodClosingId(clientId, startDate, endDate) {
+      return clientId + '_' + startDate + '_' + endDate;
+    }
+
+    function isValidIsoDate(val) {
+      return isValidString(val, 10, 10) &&
+        val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidClosingIdForData(closingId, data) {
+      return closingId == expectedClosingId(data.clientId, data.year, data.month) ||
+        closingId == expectedPeriodClosingId(data.clientId, data.startDate, data.endDate);
+    }
+
     // =========================================================================
     // Entity Validation Blueprints (Anti-Update-Gap)
     // =========================================================================
@@ -130,6 +144,59 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidStoreProduct(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'unit', 'unitPriceCents', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'unit', 'unitPriceCents', 'status', 'createdAt', 'updatedAt']) &&
+        isValidOwnerField(data.ownerId) &&
+        isValidString(data.name, 1, 120) &&
+        isValidString(data.unit, 1, 24) &&
+        data.unitPriceCents is int &&
+        data.unitPriceCents >= 0 &&
+        data.unitPriceCents <= 100000000 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStoreDailyEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'storeProductId', 'productNameSnapshot', 'unitSnapshot',
+          'date', 'year', 'month', 'soldQuantity', 'leftoverQuantity',
+          'unitPriceCents', 'totalSalesCents', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'storeProductId', 'productNameSnapshot', 'unitSnapshot',
+          'date', 'year', 'month', 'soldQuantity', 'leftoverQuantity',
+          'unitPriceCents', 'totalSalesCents', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOwnerField(data.ownerId) &&
+        isValidId(data.storeProductId) &&
+        isValidString(data.productNameSnapshot, 1, 120) &&
+        isValidString(data.unitSnapshot, 1, 24) &&
+        isValidIsoDate(data.date) &&
+        data.year is int &&
+        data.year >= 2020 &&
+        data.year <= 2100 &&
+        data.month is int &&
+        data.month >= 1 &&
+        data.month <= 12 &&
+        data.soldQuantity is int &&
+        data.soldQuantity >= 0 &&
+        data.soldQuantity <= 1000000 &&
+        data.leftoverQuantity is int &&
+        data.leftoverQuantity >= 0 &&
+        data.leftoverQuantity <= 1000000 &&
+        data.soldQuantity + data.leftoverQuantity >= 1 &&
+        data.unitPriceCents is int &&
+        data.unitPriceCents >= 0 &&
+        data.unitPriceCents <= 100000000 &&
+        data.totalSalesCents is int &&
+        data.totalSalesCents == data.soldQuantity * data.unitPriceCents &&
+        isValidString(data.notes, 0, 300) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidClientPrice(data) {
       return data.keys().hasAll(['ownerId', 'clientId', 'productId', 'unitPriceCents', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['ownerId', 'clientId', 'productId', 'unitPriceCents', 'createdAt', 'updatedAt']) &&
@@ -159,8 +226,7 @@ service cloud.firestore {
         isValidId(data.productId) &&
         isValidString(data.productNameSnapshot, 1, 120) &&
         isValidString(data.unitSnapshot, 1, 24) &&
-        isValidString(data.date, 10, 10) &&
-        data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isValidIsoDate(data.date) &&
         data.year is int &&
         data.year >= 2020 &&
         data.year <= 2100 &&
@@ -189,24 +255,27 @@ service cloud.firestore {
 
     function isValidMonthlyClosing(data) {
       return data.keys().hasAll([
-          'ownerId', 'closingCode', 'clientId', 'clientNameSnapshot', 'month', 'year',
-          'status', 'grossSalesCents', 'additionsCents', 'exchangesCents', 'netTotalCents',
-          'totalSoldQuantity', 'totalExchangedQuantity', 'salesSummary', 'exchangesSummary',
-          'dailyTransactionsSnapshot', 'additionsSnapshot', 'finalizedAt', 'finalizedByUid',
-          'finalizedByEmail', 'reopenedCount', 'createdAt', 'updatedAt'
+          'ownerId', 'closingCode', 'clientId', 'clientNameSnapshot', 'startDate', 'endDate',
+          'month', 'year', 'status', 'grossSalesCents', 'additionsCents', 'exchangesCents',
+          'netTotalCents', 'totalSoldQuantity', 'totalExchangedQuantity', 'salesSummary',
+          'exchangesSummary', 'dailyTransactionsSnapshot', 'additionsSnapshot', 'finalizedAt',
+          'finalizedByUid', 'finalizedByEmail', 'reopenedCount', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerId', 'closingCode', 'clientId', 'clientNameSnapshot', 'month', 'year',
-          'status', 'grossSalesCents', 'additionsCents', 'exchangesCents', 'netTotalCents',
-          'totalSoldQuantity', 'totalExchangedQuantity', 'salesSummary', 'exchangesSummary',
-          'dailyTransactionsSnapshot', 'additionsSnapshot', 'finalizedAt', 'finalizedByUid',
-          'finalizedByEmail', 'reopenedCount', 'createdAt', 'updatedAt'
+          'ownerId', 'closingCode', 'clientId', 'clientNameSnapshot', 'startDate', 'endDate',
+          'month', 'year', 'status', 'grossSalesCents', 'additionsCents', 'exchangesCents',
+          'netTotalCents', 'totalSoldQuantity', 'totalExchangedQuantity', 'salesSummary',
+          'exchangesSummary', 'dailyTransactionsSnapshot', 'additionsSnapshot', 'finalizedAt',
+          'finalizedByUid', 'finalizedByEmail', 'reopenedCount', 'createdAt', 'updatedAt'
         ]) &&
         isValidOwnerField(data.ownerId) &&
-        isValidString(data.closingCode, 4, 40) &&
+        isValidString(data.closingCode, 4, 48) &&
         data.closingCode.matches('^[A-Z0-9\\-]+$') &&
         isValidId(data.clientId) &&
         isValidString(data.clientNameSnapshot, 1, 140) &&
+        isValidIsoDate(data.startDate) &&
+        isValidIsoDate(data.endDate) &&
+        data.startDate <= data.endDate &&
         data.month is int &&
         data.month >= 1 &&
         data.month <= 12 &&
@@ -260,7 +329,7 @@ service cloud.firestore {
         data.year is int &&
         data.year >= 2020 &&
         data.year <= 2100 &&
-        data.closingId == expectedClosingId(data.clientId, data.year, data.month) &&
+        data.closingId.matches('^' + data.clientId + '_[0-9_\\-]+$') &&
         data.type in ['product_addition', 'financial_adjustment'] &&
         isValidString(data.productId, 0, 128) &&
         isValidString(data.productName, 0, 120) &&
@@ -310,10 +379,19 @@ service cloud.firestore {
         get(/databases/$(database)/documents/products/$(productId)).data.ownerId == request.auth.uid;
     }
 
-    function isClosingUnlocked(clientId, year, month) {
-      let closingId = expectedClosingId(clientId, year, month);
+    function storeProductOwnedByRequester(storeProductId) {
+      return exists(/databases/$(database)/documents/storeProducts/$(storeProductId)) &&
+        get(/databases/$(database)/documents/storeProducts/$(storeProductId)).data.ownerId == request.auth.uid;
+    }
+
+    function isClosingDocUnlocked(closingId) {
       return !exists(/databases/$(database)/documents/monthlyClosings/$(closingId)) ||
         get(/databases/$(database)/documents/monthlyClosings/$(closingId)).data.status != 'finalized';
+    }
+
+    function isClosingUnlocked(clientId, year, month) {
+      let closingId = expectedClosingId(clientId, year, month);
+      return isClosingDocUnlocked(closingId);
     }
 
     // =========================================================================
@@ -466,7 +544,7 @@ service cloud.firestore {
       allow create: if isVerified() &&
         isValidId(closingId) &&
         isValidMonthlyClosing(incoming()) &&
-        closingId == expectedClosingId(incoming().clientId, incoming().year, incoming().month) &&
+        isValidClosingIdForData(closingId, incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
@@ -480,6 +558,8 @@ service cloud.firestore {
         isDocOwnerOrAdmin() &&
         incoming().ownerId == existing().ownerId &&
         incoming().clientId == existing().clientId &&
+        incoming().startDate == existing().startDate &&
+        incoming().endDate == existing().endDate &&
         incoming().month == existing().month &&
         incoming().year == existing().year &&
         incoming().closingCode == existing().closingCode &&
@@ -523,7 +603,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         clientOwnedByRequester(incoming().clientId) &&
-        isClosingUnlocked(incoming().clientId, incoming().year, incoming().month);
+        isClosingDocUnlocked(incoming().closingId);
       allow update: if isVerified() &&
         isValidId(adjustmentId) &&
         isValidClosingAdjustment(incoming()) &&
@@ -539,11 +619,58 @@ service cloud.firestore {
           'type', 'productId', 'productName', 'description',
           'quantity', 'unitPriceCents', 'totalCents', 'updatedAt'
         ]) &&
-        isClosingUnlocked(existing().clientId, existing().year, existing().month);
+        isClosingDocUnlocked(existing().closingId);
       allow delete: if isVerified() &&
         isValidId(adjustmentId) &&
         isDocOwnerOrAdmin() &&
-        isClosingUnlocked(existing().clientId, existing().year, existing().month);
+        isClosingDocUnlocked(existing().closingId);
+    }
+
+    match /storeProducts/{storeProductId} {
+      allow get: if isVerified() && isValidId(storeProductId) && isDocOwnerOrAdmin();
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() &&
+        isValidId(storeProductId) &&
+        isValidStoreProduct(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(storeProductId) &&
+        isValidStoreProduct(incoming()) &&
+        isDocOwnerOrAdmin() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'unit', 'unitPriceCents', 'status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(storeProductId) && isDocOwnerOrAdmin();
+    }
+
+    match /storeDailyEntries/{entryId} {
+      allow get: if isVerified() && isValidId(entryId) && isDocOwnerOrAdmin();
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() &&
+        isValidId(entryId) &&
+        isValidStoreDailyEntry(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        storeProductOwnedByRequester(incoming().storeProductId);
+      allow update: if isVerified() &&
+        isValidId(entryId) &&
+        isValidStoreDailyEntry(incoming()) &&
+        isDocOwnerOrAdmin() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'storeProductId', 'productNameSnapshot', 'unitSnapshot',
+          'date', 'year', 'month', 'soldQuantity', 'leftoverQuantity',
+          'unitPriceCents', 'totalSalesCents', 'notes', 'updatedAt'
+        ]) &&
+        storeProductOwnedByRequester(incoming().storeProductId);
+      allow delete: if isVerified() && isValidId(entryId) && isDocOwnerOrAdmin();
     }
 
     match /auditLogs/{logId} {

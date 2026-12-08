@@ -15,10 +15,13 @@ import {
   createClientDoc,
   createClosingAdjustmentDoc,
   createProductDoc,
+  createStoreDailyEntryDoc,
+  createStoreProductDoc,
   createTransactionDoc,
   deleteClientPriceDoc,
   deleteClosingAdjustmentDoc,
   deleteMonthlyClosingDoc,
+  deleteStoreDailyEntryDoc,
   deleteTransactionDoc,
   ensureAdminUserAndSettings,
   finalizeMonthlyClosingDoc,
@@ -28,6 +31,8 @@ import {
   updateClientDoc,
   updateCompanySettingsDoc,
   updateProductDoc,
+  updateStoreDailyEntryDoc,
+  updateStoreProductDoc,
   updateTransactionDoc,
   upsertClientPriceDoc,
   writeAuditLog,
@@ -42,16 +47,20 @@ import {
   EntityStatus,
   MonthlyClosing,
   Product,
+  StoreDailyEntry,
+  StoreProduct,
   Transaction,
 } from '../types/domain';
 import {
   buildClientPriceId,
-  buildClosingCode,
   buildClosingId,
+  buildPeriodClosingCode,
   calculateLineTotalCents,
+  calculateStoreEntryTotalCents,
   ConsolidatedClosingData,
   formatCentsBRL,
-  formatMonthYearPT,
+  formatClosingPeriodLabel,
+  getClosingDateRange,
   parseDateParts,
 } from '../utils/finance';
 
@@ -77,6 +86,8 @@ interface AppContextValue {
   settings: CompanySettings;
   clients: Client[];
   products: Product[];
+  storeProducts: StoreProduct[];
+  storeDailyEntries: StoreDailyEntry[];
   clientPrices: ClientPrice[];
   transactions: Transaction[];
   monthlyClosings: MonthlyClosing[];
@@ -150,6 +161,7 @@ interface AppContextValue {
   removeTransaction: (tx: Transaction) => Promise<void>;
   // Adjustments
   addClosingAdjustment: (data: {
+    closingId?: string;
     clientId: string;
     month: number;
     year: number;
@@ -169,6 +181,40 @@ interface AppContextValue {
   }) => Promise<void>;
   reopenClosing: (closing: MonthlyClosing) => Promise<void>;
   removeClosing: (closing: MonthlyClosing) => Promise<void>;
+  // Physical Store (Loja Física)
+  saveStoreProduct: (data: {
+    id?: string;
+    name: string;
+    unit: string;
+    unitPriceCents: number;
+    status: EntityStatus;
+  }) => Promise<string>;
+  addStoreDailyEntriesBatch: (
+    items: {
+      storeProductId: string;
+      productNameSnapshot: string;
+      unitSnapshot: string;
+      date: string;
+      soldQuantity: number;
+      leftoverQuantity: number;
+      unitPriceCents: number;
+      notes: string;
+    }[],
+  ) => Promise<void>;
+  editStoreDailyEntry: (
+    entryId: string,
+    data: {
+      storeProductId: string;
+      productNameSnapshot: string;
+      unitSnapshot: string;
+      date: string;
+      soldQuantity: number;
+      leftoverQuantity: number;
+      unitPriceCents: number;
+      notes: string;
+    },
+  ) => Promise<void>;
+  removeStoreDailyEntry: (entry: StoreDailyEntry) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -208,7 +254,7 @@ function mapFirebaseAuthError(error: unknown): string {
     case 'auth/too-many-requests':
       return 'Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.';
     case 'auth/admin-restricted-operation':
-      return 'Acesso negado. Apenas e-mails previamente cadastrados no Firebase podem entrar.';
+      return 'Acesso negado. Apenas usuários autorizados pelo administrador podem acessar.';
     case 'auth/user-disabled':
       return 'Esta conta foi desativada pelo administrador.';
     case 'auth/operation-not-allowed':
@@ -251,6 +297,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [clients, setClients] = useState<Client[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [storeProducts, setStoreProducts] = useState<StoreProduct[]>([]);
+  const [storeDailyEntries, setStoreDailyEntries] = useState<StoreDailyEntry[]>([]);
   const [clientPrices, setClientPrices] = useState<ClientPrice[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [monthlyClosings, setMonthlyClosings] = useState<MonthlyClosing[]>([]);
@@ -294,6 +342,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setClients([]);
         setProducts([]);
+        setStoreProducts([]);
+        setStoreDailyEntries([]);
         setClientPrices([]);
         setTransactions([]);
         setMonthlyClosings([]);
@@ -335,6 +385,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           onSettings: setSettings,
           onClients: setClients,
           onProducts: setProducts,
+          onStoreProducts: setStoreProducts,
+          onStoreDailyEntries: setStoreDailyEntries,
           onClientPrices: setClientPrices,
           onTransactions: setTransactions,
           onClosings: setMonthlyClosings,
@@ -390,7 +442,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const cred = await signInWithPopup(auth, googleProvider);
       if (!isAuthorizedEmail(cred.user.email)) {
         await signOut(auth);
-        throw new Error('Acesso negado. Somente usuários autorizados têm acesso.');
+        throw new Error('Acesso negado. Apenas usuários autorizados pelo administrador podem acessar.');
       }
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('Acesso negado.')) {
@@ -803,6 +855,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Closing Adjustments
   const addClosingAdjustment = useCallback(
     async (data: {
+      closingId?: string;
       clientId: string;
       month: number;
       year: number;
@@ -815,7 +868,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }) => {
       if (!user) throw new Error('Sessão expirada.');
       const totalCents = calculateLineTotalCents(data.quantity, data.unitPriceCents);
-      const closingId = buildClosingId(data.clientId, data.year, data.month);
+      const closingId = data.closingId || buildClosingId(data.clientId, data.year, data.month);
 
       if (sandboxMode) {
         const now = Date.now();
@@ -841,12 +894,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const id = await createClosingAdjustmentDoc(user.uid, data);
+      const id = await createClosingAdjustmentDoc(user.uid, { ...data, closingId });
       await logAction(
         'CREATE_ADJUSTMENT',
         'closingAdjustment',
         id,
-        `Adição no fechamento (${formatMonthYearPT(data.month, data.year)}): ${data.description} (${formatCentsBRL(totalCents)}).`,
+        `Adição no fechamento: ${data.description} (${formatCentsBRL(totalCents)}).`,
       );
       notify('success', 'Adição salva no fechamento.');
     },
@@ -873,7 +926,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [logAction, notify, sandboxMode, user],
   );
 
-  // Monthly Closings
+  // Closings (Period or Full Month)
   const finalizeClosing = useCallback(
     async (params: {
       clientName: string;
@@ -882,7 +935,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }) => {
       if (!user) throw new Error('Sessão expirada.');
       const { clientName, consolidated, existingClosing } = params;
-      const closingId = buildClosingId(consolidated.clientId, consolidated.year, consolidated.month);
+      const closingId = consolidated.closingId;
+      const periodLabel = formatClosingPeriodLabel(consolidated.startDate, consolidated.endDate);
 
       if (sandboxMode) {
         const now = Date.now();
@@ -891,9 +945,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ownerId: user.uid,
           closingCode:
             existingClosing?.closingCode ??
-            buildClosingCode(consolidated.year, consolidated.month, consolidated.clientId),
+            buildPeriodClosingCode(consolidated.startDate, consolidated.endDate, consolidated.clientId),
           clientId: consolidated.clientId,
           clientNameSnapshot: clientName,
+          startDate: consolidated.startDate,
+          endDate: consolidated.endDate,
           month: consolidated.month,
           year: consolidated.year,
           status: 'finalized',
@@ -916,17 +972,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
         setMonthlyClosings((prev) => {
           const rest = prev.filter((c) => c.id !== closingId);
-          return [next, ...rest].sort(
-            (a, b) => b.year - a.year || b.month - a.month || b.updatedAt - a.updatedAt,
-          );
+          return [next, ...rest].sort((a, b) => {
+            if (b.endDate !== a.endDate) return b.endDate.localeCompare(a.endDate);
+            return b.updatedAt - a.updatedAt;
+          });
         });
         appendSandboxAudit(
           'FINALIZE_CLOSING',
           'monthlyClosing',
           closingId,
-          `Fechamento finalizado para ${clientName} (${formatMonthYearPT(consolidated.month, consolidated.year)}) — Líquido ${formatCentsBRL(consolidated.netTotalCents)}.`,
+          `Fechamento finalizado para ${clientName} (${periodLabel}) — Líquido ${formatCentsBRL(consolidated.netTotalCents)}.`,
         );
-        notify('success', 'Fechamento mensal finalizado e bloqueado com sucesso.');
+        notify('success', 'Fechamento finalizado e bloqueado com sucesso.');
         return;
       }
 
@@ -941,9 +998,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'FINALIZE_CLOSING',
         'monthlyClosing',
         closingId,
-        `Fechamento finalizado para ${clientName} (${formatMonthYearPT(consolidated.month, consolidated.year)}) — Líquido ${formatCentsBRL(consolidated.netTotalCents)}.`,
+        `Fechamento finalizado para ${clientName} (${periodLabel}) — Líquido ${formatCentsBRL(consolidated.netTotalCents)}.`,
       );
-      notify('success', 'Fechamento mensal finalizado e salvo no Firebase.');
+      notify('success', 'Fechamento finalizado e salvo no Firebase.');
     },
     [appendSandboxAudit, logAction, notify, sandboxMode, user],
   );
@@ -951,6 +1008,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const reopenClosing = useCallback(
     async (closing: MonthlyClosing) => {
       if (!user) throw new Error('Sessão expirada.');
+      const range = getClosingDateRange(closing);
+      const periodLabel = formatClosingPeriodLabel(range.startDate, range.endDate);
+
       if (sandboxMode) {
         setMonthlyClosings((prev) =>
           prev.map((c) =>
@@ -969,7 +1029,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           'REOPEN_CLOSING',
           'monthlyClosing',
           closing.id,
-          `Fechamento reaberto para ${closing.clientNameSnapshot} (${formatMonthYearPT(closing.month, closing.year)}).`,
+          `Fechamento reaberto para ${closing.clientNameSnapshot} (${periodLabel}).`,
         );
         notify('info', 'Fechamento reaberto para ajustes.');
         return;
@@ -979,7 +1039,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'REOPEN_CLOSING',
         'monthlyClosing',
         closing.id,
-        `Fechamento reaberto para ${closing.clientNameSnapshot} (${formatMonthYearPT(closing.month, closing.year)}).`,
+        `Fechamento reaberto para ${closing.clientNameSnapshot} (${periodLabel}).`,
       );
       notify('info', 'Fechamento reaberto e ação registrada no histórico.');
     },
@@ -989,6 +1049,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const removeClosing = useCallback(
     async (closing: MonthlyClosing) => {
       if (!user) throw new Error('Sessão expirada.');
+      const range = getClosingDateRange(closing);
+      const periodLabel = formatClosingPeriodLabel(range.startDate, range.endDate);
+
       if (sandboxMode) {
         setMonthlyClosings((prev) => prev.filter((c) => c.id !== closing.id));
         appendSandboxAudit(
@@ -1005,11 +1068,237 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'DELETE_CLOSING',
         'monthlyClosing',
         closing.id,
-        `Fechamento ${closing.closingCode} de ${closing.clientNameSnapshot} (${formatMonthYearPT(closing.month, closing.year)}) excluído.`,
+        `Fechamento ${closing.closingCode} de ${closing.clientNameSnapshot} (${periodLabel}) excluído.`,
       );
       notify('info', 'Fechamento excluído.');
     },
     [appendSandboxAudit, logAction, notify, sandboxMode, user],
+  );
+
+  // Physical Store (Loja Física)
+  const saveStoreProduct = useCallback(
+    async (data: {
+      id?: string;
+      name: string;
+      unit: string;
+      unitPriceCents: number;
+      status: EntityStatus;
+    }): Promise<string> => {
+      if (!user) throw new Error('Sessão expirada.');
+      if (sandboxMode) {
+        const now = Date.now();
+        if (data.id) {
+          setStoreProducts((prev) =>
+            prev
+              .map((p) =>
+                p.id === data.id
+                  ? {
+                      ...p,
+                      name: data.name.trim(),
+                      unit: data.unit.trim() || 'un',
+                      unitPriceCents: data.unitPriceCents,
+                      status: data.status,
+                      updatedAt: now,
+                    }
+                  : p,
+              )
+              .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+          );
+          appendSandboxAudit(
+            'UPDATE_STORE_PRODUCT',
+            'storeProduct',
+            data.id,
+            `Produto da loja física "${data.name}" atualizado.`,
+          );
+          notify('success', 'Produto da loja física atualizado.');
+          return data.id;
+        }
+        const id = generateSafeId('sprd');
+        const created: StoreProduct = {
+          id,
+          ownerId: user.uid,
+          name: data.name.trim(),
+          unit: data.unit.trim() || 'un',
+          unitPriceCents: data.unitPriceCents,
+          status: data.status,
+          createdAt: now,
+          updatedAt: now,
+        };
+        setStoreProducts((prev) =>
+          [...prev, created].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+        );
+        appendSandboxAudit(
+          'CREATE_STORE_PRODUCT',
+          'storeProduct',
+          id,
+          `Produto da loja física "${created.name}" cadastrado.`,
+        );
+        notify('success', 'Produto cadastrado na loja física.');
+        return id;
+      }
+
+      if (data.id) {
+        await updateStoreProductDoc(data.id, data);
+        await logAction(
+          'UPDATE_STORE_PRODUCT',
+          'storeProduct',
+          data.id,
+          `Produto da loja física "${data.name}" atualizado.`,
+        );
+        notify('success', 'Produto da loja física atualizado.');
+        return data.id;
+      }
+      const id = await createStoreProductDoc(user.uid, data);
+      await logAction(
+        'CREATE_STORE_PRODUCT',
+        'storeProduct',
+        id,
+        `Produto da loja física "${data.name}" cadastrado.`,
+      );
+      notify('success', 'Produto cadastrado na loja física.');
+      return id;
+    },
+    [appendSandboxAudit, logAction, notify, sandboxMode, user],
+  );
+
+  const addStoreDailyEntriesBatch = useCallback(
+    async (
+      items: {
+        storeProductId: string;
+        productNameSnapshot: string;
+        unitSnapshot: string;
+        date: string;
+        soldQuantity: number;
+        leftoverQuantity: number;
+        unitPriceCents: number;
+        notes: string;
+      }[],
+    ) => {
+      if (!user) throw new Error('Sessão expirada.');
+      if (items.length === 0) throw new Error('Adicione pelo menos um produto antes de salvar.');
+
+      if (sandboxMode) {
+        const now = Date.now();
+        const created: StoreDailyEntry[] = items.map((item, idx) => {
+          const { year, month } = parseDateParts(item.date);
+          const totalSalesCents = calculateStoreEntryTotalCents(
+            item.soldQuantity,
+            item.leftoverQuantity,
+            item.unitPriceCents,
+          );
+          return {
+            id: generateSafeId('sday'),
+            ownerId: user.uid,
+            storeProductId: item.storeProductId,
+            productNameSnapshot: item.productNameSnapshot,
+            unitSnapshot: item.unitSnapshot,
+            date: item.date,
+            year,
+            month,
+            soldQuantity: item.soldQuantity,
+            leftoverQuantity: item.leftoverQuantity,
+            unitPriceCents: item.unitPriceCents,
+            totalSalesCents,
+            notes: item.notes.trim(),
+            createdAt: now + idx,
+            updatedAt: now + idx,
+          };
+        });
+        setStoreDailyEntries((prev) =>
+          [...created, ...prev].sort((a, b) =>
+            a.date !== b.date ? b.date.localeCompare(a.date) : b.createdAt - a.createdAt,
+          ),
+        );
+        notify(
+          'success',
+          items.length === 1
+            ? 'Lançamento da loja física registrado.'
+            : `${items.length} lançamentos da loja física registrados.`,
+        );
+        return;
+      }
+
+      for (const item of items) {
+        await createStoreDailyEntryDoc(user.uid, item);
+      }
+      notify(
+        'success',
+        items.length === 1
+          ? 'Lançamento da loja física salvo no Firebase.'
+          : `${items.length} lançamentos da loja física salvos no Firebase.`,
+      );
+    },
+    [notify, sandboxMode, user],
+  );
+
+  const editStoreDailyEntry = useCallback(
+    async (
+      entryId: string,
+      data: {
+        storeProductId: string;
+        productNameSnapshot: string;
+        unitSnapshot: string;
+        date: string;
+        soldQuantity: number;
+        leftoverQuantity: number;
+        unitPriceCents: number;
+        notes: string;
+      },
+    ) => {
+      if (!user) throw new Error('Sessão expirada.');
+      const { year, month } = parseDateParts(data.date);
+      const totalSalesCents = calculateStoreEntryTotalCents(
+        data.soldQuantity,
+        data.leftoverQuantity,
+        data.unitPriceCents,
+      );
+
+      if (sandboxMode) {
+        setStoreDailyEntries((prev) =>
+          prev
+            .map((e) =>
+              e.id === entryId
+                ? { ...e, ...data, year, month, totalSalesCents, updatedAt: Date.now() }
+                : e,
+            )
+            .sort((a, b) =>
+              a.date !== b.date ? b.date.localeCompare(a.date) : b.createdAt - a.createdAt,
+            ),
+        );
+        notify('success', 'Lançamento da loja física atualizado.');
+        return;
+      }
+
+      await updateStoreDailyEntryDoc(entryId, data);
+      await logAction(
+        'UPDATE_STORE_ENTRY',
+        'storeDailyEntry',
+        entryId,
+        `Lançamento da loja física (${data.productNameSnapshot}) atualizado.`,
+      );
+      notify('success', 'Lançamento da loja física atualizado.');
+    },
+    [logAction, notify, sandboxMode, user],
+  );
+
+  const removeStoreDailyEntry = useCallback(
+    async (entry: StoreDailyEntry) => {
+      if (!user) throw new Error('Sessão expirada.');
+      if (sandboxMode) {
+        setStoreDailyEntries((prev) => prev.filter((item) => item.id !== entry.id));
+        notify('info', 'Lançamento da loja física excluído.');
+        return;
+      }
+      await deleteStoreDailyEntryDoc(entry.id);
+      await logAction(
+        'DELETE_STORE_ENTRY',
+        'storeDailyEntry',
+        entry.id,
+        `Excluído lançamento da loja física: ${entry.productNameSnapshot} (${entry.soldQuantity} vendidos, ${entry.leftoverQuantity} sobras).`,
+      );
+      notify('info', 'Lançamento da loja física excluído.');
+    },
+    [logAction, notify, sandboxMode, user],
   );
 
   const value: AppContextValue = {
@@ -1021,6 +1310,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settings,
     clients,
     products,
+    storeProducts,
+    storeDailyEntries,
     clientPrices,
     transactions,
     monthlyClosings,
@@ -1049,6 +1340,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     finalizeClosing,
     reopenClosing,
     removeClosing,
+    saveStoreProduct,
+    addStoreDailyEntriesBatch,
+    editStoreDailyEntry,
+    removeStoreDailyEntry,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

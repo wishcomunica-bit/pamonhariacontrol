@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownLeft,
   ArrowLeft,
-  ArrowUpRight,
   Check,
   ChevronRight,
   Download,
@@ -12,40 +10,51 @@ import {
   Phone,
   Plus,
   Search,
+  Store,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
-import { Client, EntityStatus, FIELD_LIMITS, MonthlyClosing } from '../types/domain';
+import {
+  Client,
+  ClientsSubTab,
+  EntityStatus,
+  FIELD_LIMITS,
+  MonthlyClosing,
+} from '../types/domain';
 import {
   centsToInputString,
   computeClientSummary,
   formatCentsBRL,
-  formatDateBR,
+  formatClosingPeriodLabel,
   formatDateTimeBR,
   formatMonthYearPT,
-  formatSignedCentsBRL,
+  getClosingDateRange,
   getCurrentMonthYearSaoPaulo,
   parseCurrencyToCents,
 } from '../utils/finance';
 import { generateClosingPdf } from '../utils/pdfGenerator';
+import { ClientTransactionsPanel } from './ClientTransactionsPanel';
+import { PhysicalStorePanel } from './PhysicalStorePanel';
 
 interface ClientsViewProps {
   openNewSignal?: number;
+  subTab?: ClientsSubTab;
+  onSubTabChange?: (tab: ClientsSubTab) => void;
   selectedClientId: string | null;
   onSelectClient: (clientId: string | null) => void;
-  onQuickTransaction: (clientId: string) => void;
-  onGoToClosing: (clientId: string, month?: number, year?: number) => void;
+  onGoToClosing: (clientId: string, startDate?: string, endDate?: string) => void;
 }
 
-type ClientDetailTab = 'prices' | 'month' | 'history' | 'closings';
+type ClientDetailTab = 'transactions' | 'prices' | 'closings';
 
 export function ClientsView({
   openNewSignal = 0,
+  subTab = 'clients',
+  onSubTabChange,
   selectedClientId,
   onSelectClient,
-  onQuickTransaction,
   onGoToClosing,
 }: ClientsViewProps) {
   const {
@@ -64,6 +73,7 @@ export function ClientsView({
 
   const { month: curMonth, year: curYear } = useMemo(() => getCurrentMonthYearSaoPaulo(), []);
 
+  const [activeSubTab, setActiveSubTab] = useState<ClientsSubTab>(subTab);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | EntityStatus>('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -80,15 +90,30 @@ export function ClientsView({
   const [formError, setFormError] = useState<string | null>(null);
 
   // Detail area state
-  const [detailTab, setDetailTab] = useState<ClientDetailTab>('prices');
+  const [detailTab, setDetailTab] = useState<ClientDetailTab>('transactions');
+  const [openClientTxSignal, setOpenClientTxSignal] = useState(0);
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [savingPriceId, setSavingPriceId] = useState<string | null>(null);
 
   useEffect(() => {
+    setActiveSubTab(subTab);
+  }, [subTab]);
+
+  useEffect(() => {
     if (openNewSignal > 0) {
+      setActiveSubTab('clients');
+      onSubTabChange?.('clients');
       openCreateModal();
     }
   }, [openNewSignal]);
+
+  const handleChangeSubTab = (next: ClientsSubTab) => {
+    setActiveSubTab(next);
+    onSubTabChange?.(next);
+    if (next === 'store') {
+      onSelectClient(null);
+    }
+  };
 
   const selectedClient = useMemo(
     () => clients.find((c) => c.id === selectedClientId) ?? null,
@@ -221,7 +246,7 @@ export function ClientsView({
   }, [selectedClient, transactions, closingAdjustments, monthlyClosings, curMonth, curYear]);
 
   // =========================================================================
-  // ÁREA INDIVIDUAL DO CLIENTE (SEÇÃO 8.1)
+  // ÁREA INDIVIDUAL DO CLIENTE (Lançamentos acontecem aqui dentro!)
   // =========================================================================
   if (selectedClient && clientSummary) {
     const configuredCount = products.filter((p) =>
@@ -272,15 +297,18 @@ export function ClientsView({
             </button>
             <button
               type="button"
-              onClick={() => onGoToClosing(selectedClient.id, curMonth, curYear)}
+              onClick={() => onGoToClosing(selectedClient.id)}
               className="min-h-[42px] px-3.5 py-2 inline-flex items-center gap-1.5 rounded-xl bg-white border border-brand-700/30 text-xs font-semibold text-brand-800 hover:bg-emerald-50 transition-colors whitespace-nowrap"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              Fechamento mensal
+              Fechamento
             </button>
             <button
               type="button"
-              onClick={() => onQuickTransaction(selectedClient.id)}
+              onClick={() => {
+                setDetailTab('transactions');
+                setOpenClientTxSignal((n) => n + 1);
+              }}
               className="min-h-[42px] px-4 py-2 inline-flex items-center gap-1.5 rounded-xl bg-brand-800 text-xs font-semibold text-white hover:bg-brand-900 transition-colors whitespace-nowrap"
             >
               <Plus className="h-4 w-4" />
@@ -334,9 +362,8 @@ export function ClientsView({
         <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 overflow-x-auto">
           {(
             [
+              { id: 'transactions', label: `Lançamentos (${clientSummary.allTransactions.length})` },
               { id: 'prices', label: 'Tabela de preços' },
-              { id: 'month', label: `Lançamentos do mês (${clientSummary.monthTransactions.length})` },
-              { id: 'history', label: `Histórico completo (${clientSummary.allTransactions.length})` },
               { id: 'closings', label: `Fechamentos (${clientSummary.clientClosings.length})` },
             ] as const
           ).map((tab) => (
@@ -344,7 +371,7 @@ export function ClientsView({
               key={tab.id}
               type="button"
               onClick={() => setDetailTab(tab.id)}
-              className={`min-h-[38px] px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 detailTab === tab.id
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -355,7 +382,16 @@ export function ClientsView({
           ))}
         </div>
 
-        {/* TAB 1: TABELA DE PREÇOS INDIVIDUAL DO CLIENTE */}
+        {/* TAB 1: LANÇAMENTOS DO CLIENTE (EMBEDDED) */}
+        {detailTab === 'transactions' && (
+          <ClientTransactionsPanel
+            client={selectedClient}
+            openNewSignal={openClientTxSignal}
+            onSwitchToPrices={() => setDetailTab('prices')}
+          />
+        )}
+
+        {/* TAB 2: TABELA DE PREÇOS INDIVIDUAL DO CLIENTE */}
         {detailTab === 'prices' && (
           <section className="rounded-2xl bg-white border border-slate-200/75 overflow-hidden">
             <div className="p-5 border-b border-slate-100">
@@ -460,162 +496,73 @@ export function ClientsView({
           </section>
         )}
 
-        {/* TAB 2 & 3: LANÇAMENTOS DO MÊS / HISTÓRICO COMPLETO */}
-        {(detailTab === 'month' || detailTab === 'history') && (
-          <section className="rounded-2xl bg-white border border-slate-200/75 overflow-hidden">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  {detailTab === 'month'
-                    ? `Lançamentos de ${formatMonthYearPT(curMonth, curYear)}`
-                    : 'Histórico completo do cliente'}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Apenas movimentações pertencentes a {selectedClient.name}.
-                </p>
-              </div>
-              {detailTab === 'history' && (
-                <div className="text-right">
-                  <p className="text-xs text-slate-500">Líquido total</p>
-                  <p className="text-sm font-bold text-brand-800 tabular-nums">
-                    {formatCentsBRL(clientSummary.allTimeNetCents)}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {(detailTab === 'month'
-              ? clientSummary.monthTransactions
-              : clientSummary.allTransactions
-            ).length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">
-                Nenhuma movimentação registrada neste recorte.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {(detailTab === 'month'
-                  ? clientSummary.monthTransactions
-                  : clientSummary.allTransactions
-                ).map((tx) => {
-                  const isExchange = tx.type === 'exchange';
-                  return (
-                    <div
-                      key={tx.id}
-                      className="p-4 sm:px-5 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                            isExchange
-                              ? 'bg-red-50 text-red-600'
-                              : 'bg-emerald-50 text-brand-700'
-                          }`}
-                        >
-                          {isExchange ? (
-                            <ArrowDownLeft className="h-4 w-4" />
-                          ) : (
-                            <ArrowUpRight className="h-4 w-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">
-                            {tx.productNameSnapshot}
-                          </p>
-                          <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
-                            <span className={isExchange ? 'text-red-600 font-medium' : 'text-brand-800 font-medium'}>
-                              {isExchange ? 'Troca' : 'Venda'}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">
-                              {tx.quantity} {tx.unitSnapshot} × {formatCentsBRL(tx.unitPriceCents)}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{formatDateBR(tx.date)}</span>
-                          </p>
-                          {tx.notes && (
-                            <p className="text-xs text-slate-400 mt-0.5 truncate">{tx.notes}</p>
-                          )}
-                        </div>
-                      </div>
-                      <p
-                        className={`text-sm font-bold tabular-nums whitespace-nowrap ${
-                          isExchange ? 'text-red-600' : 'text-brand-700'
-                        }`}
-                      >
-                        {formatSignedCentsBRL(tx.totalCents, tx.type)}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* TAB 4: FECHAMENTOS ANTERIORES DO CLIENTE */}
+        {/* TAB 3: FECHAMENTOS ANTERIORES DO CLIENTE */}
         {detailTab === 'closings' && (
           <section className="rounded-2xl bg-white border border-slate-200/75 overflow-hidden">
             <div className="p-5 border-b border-slate-100">
               <h2 className="text-base font-bold text-slate-900">Fechamentos anteriores</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Histórico de fechamentos mensais exclusivos de {selectedClient.name}.
+                Histórico de fechamentos exclusivos de {selectedClient.name}.
               </p>
             </div>
             {clientSummary.clientClosings.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
-                Nenhum fechamento mensal salvo para este cliente ainda.
+                Nenhum fechamento salvo para este cliente ainda.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {clientSummary.clientClosings.map((closing) => (
-                  <div
-                    key={closing.id}
-                    className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {formatMonthYearPT(closing.month, closing.year)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2">
-                        <span className={closing.status === 'finalized' ? 'text-brand-800 font-semibold' : 'text-amber-700 font-semibold'}>
-                          {closing.status === 'finalized' ? 'FINALIZADO' : 'REABERTO'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>Código {closing.closingCode}</span>
-                        {closing.finalizedAt && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{formatDateTimeBR(closing.finalizedAt)}</span>
-                          </>
-                        )}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between sm:justify-end gap-3">
-                      <div className="text-right">
-                        <p className="text-xs text-slate-500">Valor líquido</p>
-                        <p className="text-sm font-bold text-brand-800 tabular-nums">
-                          {formatCentsBRL(closing.netTotalCents)}
+                {clientSummary.clientClosings.map((closing) => {
+                  const range = getClosingDateRange(closing);
+                  return (
+                    <div
+                      key={closing.id}
+                      className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {formatClosingPeriodLabel(range.startDate, range.endDate)}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2">
+                          <span className={closing.status === 'finalized' ? 'text-brand-800 font-semibold' : 'text-amber-700 font-semibold'}>
+                            {closing.status === 'finalized' ? 'FINALIZADO' : 'REABERTO'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>Código {closing.closingCode}</span>
+                          {closing.finalizedAt && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatDateTimeBR(closing.finalizedAt)}</span>
+                            </>
+                          )}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadClosingPdf(closing)}
-                        className="min-h-[40px] px-3 py-2 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        PDF
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onGoToClosing(selectedClient.id, closing.month, closing.year)}
-                        className="min-h-[40px] px-3 py-2 rounded-xl bg-brand-800 text-xs font-semibold text-white hover:bg-brand-900"
-                      >
-                        Abrir
-                      </button>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-3">
+                        <div className="text-right">
+                          <p className="text-xs text-slate-500">Valor líquido</p>
+                          <p className="text-sm font-bold text-brand-800 tabular-nums">
+                            {formatCentsBRL(closing.netTotalCents)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadClosingPdf(closing)}
+                          className="min-h-[40px] px-3 py-2 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onGoToClosing(selectedClient.id, range.startDate, range.endDate)}
+                          className="min-h-[40px] px-3 py-2 rounded-xl bg-brand-800 text-xs font-semibold text-white hover:bg-brand-900"
+                        >
+                          Abrir
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -773,141 +720,190 @@ export function ClientsView({
   }
 
   // =========================================================================
-  // LISTA DE CLIENTES
+  // LISTA DE CLIENTES & LOJA FÍSICA
   // =========================================================================
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Clientes</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+            {activeSubTab === 'store' ? 'Loja Física' : 'Clientes'}
+          </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Cada cliente possui tabela de preços individual, lançamentos e fechamentos isolados.
+            {activeSubTab === 'store'
+              ? 'Cadastre os produtos da loja e registre vendas diárias, quantidades vendidas e sobras.'
+              : 'Entre em um cliente para lançar vendas e trocas, ajustar preços e acompanhar fechamentos.'}
           </p>
         </div>
+
+        {activeSubTab === 'clients' && (
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-brand-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-900 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            Novo cliente
+          </button>
+        )}
+      </div>
+
+      {/* Sub-tabs: Clientes | Loja Física */}
+      <div
+        role="tablist"
+        aria-label="Seções de Clientes e Loja Física"
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/75"
+      >
         <button
           type="button"
-          onClick={openCreateModal}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-brand-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-900 transition-colors whitespace-nowrap shrink-0"
+          role="tab"
+          aria-selected={activeSubTab === 'clients'}
+          onClick={() => handleChangeSubTab('clients')}
+          className={`min-h-[40px] px-4 py-2 inline-flex items-center gap-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubTab === 'clients'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
         >
-          <Plus className="h-4 w-4" />
-          Novo cliente
+          <Users className="h-4 w-4" aria-hidden="true" />
+          Clientes ({clients.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'store'}
+          onClick={() => handleChangeSubTab('store')}
+          className={`min-h-[40px] px-4 py-2 inline-flex items-center gap-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeSubTab === 'store'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Store className="h-4 w-4" aria-hidden="true" />
+          Loja Física
         </button>
       </div>
 
-      {/* Search & Filter */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label="Pesquisar clientes"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Pesquisar cliente por nome, telefone ou CPF/CNPJ..."
-            className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white pl-10 pr-4 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-600/15"
-          />
-        </div>
-
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 self-start sm:self-auto">
-          {(['all', 'active', 'inactive'] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setStatusFilter(key)}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                statusFilter === key
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {key === 'all' ? 'Todos' : key === 'active' ? 'Ativos' : 'Inativos'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {filteredClients.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200/75 p-10 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-brand-700 mb-3">
-            <Users className="h-6 w-6" aria-hidden="true" />
-          </div>
-          <h2 className="text-base font-bold text-slate-900">
-            {clients.length === 0 ? 'Nenhum cliente cadastrado' : 'Nenhum cliente encontrado'}
-          </h2>
-          <p className="mt-1 text-sm text-slate-500 max-w-md mx-auto">
-            {clients.length === 0
-              ? 'Cadastre seus clientes para definir a tabela de preços personalizada de cada um e acompanhar vendas diárias.'
-              : 'Ajuste sua pesquisa ou filtro de status.'}
-          </p>
-          {clients.length === 0 && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="mt-5 min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-brand-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-900 transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              Cadastrar cliente
-            </button>
-          )}
-        </div>
+      {activeSubTab === 'store' ? (
+        <PhysicalStorePanel />
       ) : (
-        <div className="rounded-2xl bg-white border border-slate-200/75 divide-y divide-slate-100 overflow-hidden">
-          {filteredClients.map((client) => {
-            const pricesCount = clientPrices.filter((cp) => cp.clientId === client.id).length;
-            const summary = computeClientSummary({
-              clientId: client.id,
-              transactions,
-              adjustments: closingAdjustments,
-              closings: monthlyClosings,
-              month: curMonth,
-              year: curYear,
-            });
+        <>
+          {/* Search & Filter */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Pesquisar clientes"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Pesquisar cliente por nome, telefone ou CPF/CNPJ..."
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white pl-10 pr-4 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-600/15"
+              />
+            </div>
 
-            return (
-              <button
-                key={client.id}
-                type="button"
-                onClick={() => {
-                  onSelectClient(client.id);
-                  setDetailTab('prices');
-                }}
-                className="w-full p-4 sm:px-5 text-left flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-semibold text-slate-900 truncate">
-                    {client.name}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className={client.status === 'active' ? 'text-brand-800 font-medium' : 'text-slate-500'}>
-                      {client.status === 'active' ? 'Ativo' : 'Inativo'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{pricesCount} {pricesCount === 1 ? 'preço' : 'preços'}</span>
-                    {client.phone && (
-                      <>
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 self-start sm:self-auto">
+              {(['all', 'active', 'inactive'] as const).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                    statusFilter === key
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {key === 'all' ? 'Todos' : key === 'active' ? 'Ativos' : 'Inativos'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredClients.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-slate-200/75 p-10 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-brand-700 mb-3">
+                <Users className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <h2 className="text-base font-bold text-slate-900">
+                {clients.length === 0 ? 'Nenhum cliente cadastrado' : 'Nenhum cliente encontrado'}
+              </h2>
+              <p className="mt-1 text-sm text-slate-500 max-w-md mx-auto">
+                {clients.length === 0
+                  ? 'Cadastre seus clientes para definir a tabela de preços personalizada de cada um e lançar vendas e trocas dentro do cadastro do cliente.'
+                  : 'Ajuste sua pesquisa ou filtro de status.'}
+              </p>
+              {clients.length === 0 && (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="mt-5 min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-brand-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-900 transition-colors"
+                >
+                  <Plus className="h-4 w-4" />
+                  Cadastrar cliente
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-white border border-slate-200/75 divide-y divide-slate-100 overflow-hidden">
+              {filteredClients.map((client) => {
+                const pricesCount = clientPrices.filter((cp) => cp.clientId === client.id).length;
+                const summary = computeClientSummary({
+                  clientId: client.id,
+                  transactions,
+                  adjustments: closingAdjustments,
+                  closings: monthlyClosings,
+                  month: curMonth,
+                  year: curYear,
+                });
+
+                return (
+                  <button
+                    key={client.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectClient(client.id);
+                      setDetailTab('transactions');
+                    }}
+                    className="w-full p-4 sm:px-5 text-left flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                        {client.name}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className={client.status === 'active' ? 'text-brand-800 font-medium' : 'text-slate-500'}>
+                          {client.status === 'active' ? 'Ativo' : 'Inativo'}
+                        </span>
                         <span aria-hidden="true">·</span>
-                        <span>{client.phone}</span>
-                      </>
-                    )}
-                  </p>
-                </div>
+                        <span>{pricesCount} {pricesCount === 1 ? 'preço' : 'preços'}</span>
+                        {client.phone && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{client.phone}</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
 
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="text-right">
-                    <p className="text-xs text-slate-400">Líquido do mês</p>
-                    <p className="text-sm font-bold text-slate-900 tabular-nums">
-                      {formatCentsBRL(summary.monthNetCents)}
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-slate-400" />
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right">
+                        <p className="text-xs text-slate-400">Líquido do mês</p>
+                        <p className="text-sm font-bold text-slate-900 tabular-nums">
+                          {formatCentsBRL(summary.monthNetCents)}
+                        </p>
+                      </div>
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       {renderClientModal()}

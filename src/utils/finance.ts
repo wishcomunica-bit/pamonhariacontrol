@@ -10,6 +10,7 @@ import {
   MONTH_NAMES_PT,
   MonthlyClosing,
   Product,
+  StoreDailyEntry,
   Transaction,
 } from '../types/domain';
 
@@ -106,6 +107,19 @@ export function getCurrentMonthYearSaoPaulo(now: Date = new Date()): { month: nu
   return { month, year };
 }
 
+export function getMonthDateRangeISO(
+  year: number,
+  month: number,
+): { startDate: string; endDate: string } {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const mm = String(month).padStart(2, '0');
+  const dd = String(lastDay).padStart(2, '0');
+  return {
+    startDate: `${year}-${mm}-01`,
+    endDate: `${year}-${mm}-${dd}`,
+  };
+}
+
 export function parseDateParts(isoDate: string): { year: number; month: number; day: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
   if (!match) {
@@ -145,6 +159,38 @@ export function formatMonthYearPT(month: number, year: number): string {
   return `${label} de ${year}`;
 }
 
+export function getClosingDateRange(closing: Pick<MonthlyClosing, 'year' | 'month' | 'startDate' | 'endDate'>): {
+  startDate: string;
+  endDate: string;
+} {
+  if (closing.startDate && closing.endDate) {
+    return { startDate: closing.startDate, endDate: closing.endDate };
+  }
+  return getMonthDateRangeISO(closing.year, closing.month);
+}
+
+export function isFullMonthRange(startDate: string, endDate: string): boolean {
+  try {
+    const start = parseDateParts(startDate);
+    const full = getMonthDateRangeISO(start.year, start.month);
+    return startDate === full.startDate && endDate === full.endDate;
+  } catch {
+    return false;
+  }
+}
+
+export function formatClosingPeriodLabel(startDate: string, endDate: string): string {
+  if (!startDate || !endDate) return 'Período inválido';
+  if (isFullMonthRange(startDate, endDate)) {
+    const { year, month } = parseDateParts(startDate);
+    return `${formatMonthYearPT(month, year)} (${formatDateBR(startDate)} a ${formatDateBR(endDate)})`;
+  }
+  if (startDate === endDate) {
+    return formatDateBR(startDate);
+  }
+  return `${formatDateBR(startDate)} a ${formatDateBR(endDate)}`;
+}
+
 export function buildClientPriceId(clientId: string, productId: string): string {
   return `${clientId}_${productId}`;
 }
@@ -153,10 +199,39 @@ export function buildClosingId(clientId: string, year: number, month: number): s
   return `${clientId}_${year}_${String(month).padStart(2, '0')}`;
 }
 
+export function buildPeriodClosingId(
+  clientId: string,
+  startDate: string,
+  endDate: string,
+): string {
+  if (isFullMonthRange(startDate, endDate)) {
+    const { year, month } = parseDateParts(startDate);
+    return buildClosingId(clientId, year, month);
+  }
+  return `${clientId}_${startDate}_${endDate}`;
+}
+
 export function buildClosingCode(year: number, month: number, clientId: string): string {
   const ym = `${year}${String(month).padStart(2, '0')}`;
   const cleanId = clientId.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'CLI';
   return `FP-${ym}-${cleanId}`;
+}
+
+export function buildPeriodClosingCode(
+  startDate: string,
+  endDate: string,
+  clientId: string,
+): string {
+  if (isFullMonthRange(startDate, endDate)) {
+    const { year, month } = parseDateParts(startDate);
+    return buildClosingCode(year, month, clientId);
+  }
+  const s = parseDateParts(startDate);
+  const e = parseDateParts(endDate);
+  const sTag = `${String(s.day).padStart(2, '0')}${String(s.month).padStart(2, '0')}`;
+  const eTag = `${String(e.day).padStart(2, '0')}${String(e.month).padStart(2, '0')}`;
+  const cleanId = clientId.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'CLI';
+  return `FP-${sTag}-${eTag}-${cleanId}`;
 }
 
 export function calculateLineTotalCents(quantity: number, unitPriceCents: number): number {
@@ -167,6 +242,30 @@ export function calculateLineTotalCents(quantity: number, unitPriceCents: number
     throw new Error('O preço unitário não pode ser negativo.');
   }
   const total = quantity * unitPriceCents;
+  if (!Number.isSafeInteger(total)) {
+    throw new Error('Valor total fora do limite permitido.');
+  }
+  return total;
+}
+
+export function calculateStoreEntryTotalCents(
+  soldQuantity: number,
+  leftoverQuantity: number,
+  unitPriceCents: number,
+): number {
+  if (!Number.isInteger(soldQuantity) || soldQuantity < 0) {
+    throw new Error('A quantidade vendida deve ser um número inteiro maior ou igual a zero.');
+  }
+  if (!Number.isInteger(leftoverQuantity) || leftoverQuantity < 0) {
+    throw new Error('A quantidade de sobras deve ser um número inteiro maior ou igual a zero.');
+  }
+  if (soldQuantity + leftoverQuantity < 1) {
+    throw new Error('Informe pelo menos 1 unidade vendida ou 1 unidade de sobra.');
+  }
+  if (!Number.isInteger(unitPriceCents) || unitPriceCents < 0) {
+    throw new Error('O preço unitário não pode ser negativo.');
+  }
+  const total = soldQuantity * unitPriceCents;
   if (!Number.isSafeInteger(total)) {
     throw new Error('Valor total fora do limite permitido.');
   }
@@ -189,7 +288,10 @@ export function getClientProductPriceCents(
 }
 
 export interface ConsolidatedClosingData {
+  closingId: string;
   clientId: string;
+  startDate: string;
+  endDate: string;
   month: number;
   year: number;
   grossSalesCents: number;
@@ -207,28 +309,45 @@ export interface ConsolidatedClosingData {
 
 /**
  * Consolidates all sales, exchanges, and manual additions for a single client
- * in a specific month/year. Always uses historical unitPriceCents stored on each
- * transaction—never recalculating from current client price tables.
+ * within an explicit date range [startDate, endDate]. Always uses historical
+ * unitPriceCents stored on each transaction.
  */
-export function consolidateMonthlyClosing(params: {
+export function consolidateClosingByPeriod(params: {
   clientId: string;
-  month: number;
-  year: number;
+  startDate: string;
+  endDate: string;
   transactions: Transaction[];
   adjustments: ClosingAdjustment[];
 }): ConsolidatedClosingData {
-  const { clientId, month, year, transactions, adjustments } = params;
+  const { clientId, startDate, endDate, transactions, adjustments } = params;
+  parseDateParts(startDate);
+  const endParts = parseDateParts(endDate);
 
-  // Strictly isolate by clientId, year, and month
+  if (startDate > endDate) {
+    throw new Error('A data inicial não pode ser maior que a data final.');
+  }
+
+  const closingId = buildPeriodClosingId(clientId, startDate, endDate);
+  const fullMonth = isFullMonthRange(startDate, endDate);
+
+  // Strictly isolate by clientId and [startDate, endDate]
   const periodTxs = transactions
-    .filter((tx) => tx.clientId === clientId && tx.year === year && tx.month === month)
+    .filter((tx) => tx.clientId === clientId && tx.date >= startDate && tx.date <= endDate)
     .sort((a, b) => {
       if (a.date !== b.date) return a.date.localeCompare(b.date);
       return a.createdAt - b.createdAt;
     });
 
   const periodAdjustments = adjustments
-    .filter((adj) => adj.clientId === clientId && adj.year === year && adj.month === month)
+    .filter((adj) => {
+      if (adj.clientId !== clientId) return false;
+      if (adj.closingId === closingId) return true;
+      if (fullMonth && adj.year === endParts.year && adj.month === endParts.month) {
+        const legacyId = buildClosingId(clientId, endParts.year, endParts.month);
+        return adj.closingId === legacyId;
+      }
+      return false;
+    })
     .sort((a, b) => a.createdAt - b.createdAt);
 
   const salesMap = new Map<string, ConsolidatedProductRow>();
@@ -242,7 +361,6 @@ export function consolidateMonthlyClosing(params: {
   const dailyTransactionsSnapshot: DailyTransactionSnapshot[] = [];
 
   for (const tx of periodTxs) {
-    // Re-verify line math using the historical snapshot unit price
     const lineTotal = tx.quantity * tx.unitPriceCents;
     const key = `${tx.productId}::${tx.unitPriceCents}::${tx.productNameSnapshot}`;
 
@@ -277,7 +395,6 @@ export function consolidateMonthlyClosing(params: {
         });
       }
     } else {
-      // Exchanges are kept strictly separate and NEVER added to sold quantities
       exchangesCents += lineTotal;
       totalExchangedQuantity += tx.quantity;
       const existing = exchangesMap.get(key);
@@ -325,9 +442,12 @@ export function consolidateMonthlyClosing(params: {
   const dailyGroups = groupTransactionsByDate(dailyTransactionsSnapshot);
 
   return {
+    closingId,
     clientId,
-    month,
-    year,
+    startDate,
+    endDate,
+    month: endParts.month,
+    year: endParts.year,
     grossSalesCents,
     additionsCents,
     exchangesCents,
@@ -340,6 +460,26 @@ export function consolidateMonthlyClosing(params: {
     additionsSnapshot,
     dailyGroups,
   };
+}
+
+/**
+ * Convenience wrapper for full calendar month closings.
+ */
+export function consolidateMonthlyClosing(params: {
+  clientId: string;
+  month: number;
+  year: number;
+  transactions: Transaction[];
+  adjustments: ClosingAdjustment[];
+}): ConsolidatedClosingData {
+  const { startDate, endDate } = getMonthDateRangeISO(params.year, params.month);
+  return consolidateClosingByPeriod({
+    clientId: params.clientId,
+    startDate,
+    endDate,
+    transactions: params.transactions,
+    adjustments: params.adjustments,
+  });
 }
 
 export function groupTransactionsByDate(
@@ -502,7 +642,12 @@ export function computeClientSummary(params: {
 
   const clientClosings = closings
     .filter((c) => c.clientId === clientId)
-    .sort((a, b) => (b.year - a.year) || (b.month - a.month));
+    .sort((a, b) => {
+      const aRange = getClosingDateRange(a);
+      const bRange = getClosingDateRange(b);
+      if (bRange.endDate !== aRange.endDate) return bRange.endDate.localeCompare(aRange.endDate);
+      return b.createdAt - a.createdAt;
+    });
 
   return {
     monthSalesCents,
@@ -518,14 +663,103 @@ export function computeClientSummary(params: {
   };
 }
 
+export interface StoreDayGroup {
+  date: string;
+  totalSalesCents: number;
+  totalSoldQuantity: number;
+  totalLeftoverQuantity: number;
+  entries: StoreDailyEntry[];
+}
+
+export interface StoreMetricsSummary {
+  totalSalesCents: number;
+  totalSoldQuantity: number;
+  totalLeftoverQuantity: number;
+  sellThroughPercent: number;
+  dailyGroups: StoreDayGroup[];
+}
+
+export function computeStoreMetrics(
+  entries: StoreDailyEntry[],
+  startDate?: string,
+  endDate?: string,
+): StoreMetricsSummary {
+  const filtered = entries
+    .filter((e) => {
+      if (startDate && e.date < startDate) return false;
+      if (endDate && e.date > endDate) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return b.createdAt - a.createdAt;
+    });
+
+  let totalSalesCents = 0;
+  let totalSoldQuantity = 0;
+  let totalLeftoverQuantity = 0;
+
+  const groupMap = new Map<string, StoreDayGroup>();
+
+  for (const entry of filtered) {
+    totalSalesCents += entry.totalSalesCents;
+    totalSoldQuantity += entry.soldQuantity;
+    totalLeftoverQuantity += entry.leftoverQuantity;
+
+    let grp = groupMap.get(entry.date);
+    if (!grp) {
+      grp = {
+        date: entry.date,
+        totalSalesCents: 0,
+        totalSoldQuantity: 0,
+        totalLeftoverQuantity: 0,
+        entries: [],
+      };
+      groupMap.set(entry.date, grp);
+    }
+    grp.entries.push(entry);
+    grp.totalSalesCents += entry.totalSalesCents;
+    grp.totalSoldQuantity += entry.soldQuantity;
+    grp.totalLeftoverQuantity += entry.leftoverQuantity;
+  }
+
+  const totalHandled = totalSoldQuantity + totalLeftoverQuantity;
+  const sellThroughPercent =
+    totalHandled > 0 ? Math.round((totalSoldQuantity / totalHandled) * 100) : 0;
+
+  return {
+    totalSalesCents,
+    totalSoldQuantity,
+    totalLeftoverQuantity,
+    sellThroughPercent,
+    dailyGroups: Array.from(groupMap.values()),
+  };
+}
+
+export function isDateLockedByClosing(
+  closings: MonthlyClosing[],
+  clientId: string,
+  isoDate: string,
+): MonthlyClosing | null {
+  const found = closings.find((c) => {
+    if (c.clientId !== clientId || c.status !== 'finalized') return false;
+    const range = getClosingDateRange(c);
+    return isoDate >= range.startDate && isoDate <= range.endDate;
+  });
+  return found ?? null;
+}
+
 export function isPeriodLockedByClosing(
   closings: MonthlyClosing[],
   clientId: string,
   year: number,
   month: number,
 ): MonthlyClosing | null {
-  const found = closings.find(
-    (c) => c.clientId === clientId && c.year === year && c.month === month && c.status === 'finalized',
-  );
+  const { startDate, endDate } = getMonthDateRangeISO(year, month);
+  const found = closings.find((c) => {
+    if (c.clientId !== clientId || c.status !== 'finalized') return false;
+    const range = getClosingDateRange(c);
+    return range.startDate <= endDate && range.endDate >= startDate;
+  });
   return found ?? null;
 }

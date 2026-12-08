@@ -27,14 +27,18 @@ import {
   FIELD_LIMITS,
   MonthlyClosing,
   Product,
+  StoreDailyEntry,
+  StoreProduct,
   Transaction,
 } from '../types/domain';
 import {
   buildClientPriceId,
-  buildClosingCode,
   buildClosingId,
+  buildPeriodClosingCode,
   calculateLineTotalCents,
+  calculateStoreEntryTotalCents,
   ConsolidatedClosingData,
+  getMonthDateRangeISO,
   parseDateParts,
 } from '../utils/finance';
 
@@ -184,6 +188,8 @@ export function subscribeOwnerCollections(
     onSettings: (settings: CompanySettings) => void;
     onClients: (clients: Client[]) => void;
     onProducts: (products: Product[]) => void;
+    onStoreProducts: (storeProducts: StoreProduct[]) => void;
+    onStoreDailyEntries: (entries: StoreDailyEntry[]) => void;
     onClientPrices: (prices: ClientPrice[]) => void;
     onTransactions: (txs: Transaction[]) => void;
     onClosings: (closings: MonthlyClosing[]) => void;
@@ -278,6 +284,66 @@ export function subscribeOwnerCollections(
 
   unsubs.push(
     onSnapshot(
+      query(collection(db, 'storeProducts'), where('ownerId', '==', uid), limit(300)),
+      (snap) => {
+        const items: StoreProduct[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              ownerId: String(data.ownerId),
+              name: String(data.name ?? ''),
+              unit: String(data.unit ?? 'un'),
+              unitPriceCents: Number(data.unitPriceCents ?? 0),
+              status: (data.status === 'inactive' ? 'inactive' : 'active') as EntityStatus,
+              createdAt: toMillis(data.createdAt),
+              updatedAt: toMillis(data.updatedAt),
+            };
+          })
+          .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+        callbacks.onStoreProducts(items);
+      },
+      handleErr('storeProducts'),
+    ),
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'storeDailyEntries'), where('ownerId', '==', uid), limit(1500)),
+      (snap) => {
+        const items: StoreDailyEntry[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              ownerId: String(data.ownerId),
+              storeProductId: String(data.storeProductId ?? ''),
+              productNameSnapshot: String(data.productNameSnapshot ?? ''),
+              unitSnapshot: String(data.unitSnapshot ?? 'un'),
+              date: String(data.date ?? ''),
+              year: Number(data.year ?? 2026),
+              month: Number(data.month ?? 1),
+              soldQuantity: Number(data.soldQuantity ?? 0),
+              leftoverQuantity: Number(data.leftoverQuantity ?? 0),
+              unitPriceCents: Number(data.unitPriceCents ?? 0),
+              totalSalesCents: Number(data.totalSalesCents ?? 0),
+              notes: String(data.notes ?? ''),
+              createdAt: toMillis(data.createdAt),
+              updatedAt: toMillis(data.updatedAt),
+            };
+          })
+          .sort((a, b) => {
+            if (a.date !== b.date) return b.date.localeCompare(a.date);
+            return b.createdAt - a.createdAt;
+          });
+        callbacks.onStoreDailyEntries(items);
+      },
+      handleErr('storeDailyEntries'),
+    ),
+  );
+
+  unsubs.push(
+    onSnapshot(
       query(collection(db, 'clientPrices'), where('ownerId', '==', uid), limit(1000)),
       (snap) => {
         const items: ClientPrice[] = snap.docs.map((d) => {
@@ -341,14 +407,19 @@ export function subscribeOwnerCollections(
         const items: MonthlyClosing[] = snap.docs
           .map((d) => {
             const data = d.data();
+            const year = Number(data.year ?? 2026);
+            const month = Number(data.month ?? 1);
+            const fallbackRange = getMonthDateRangeISO(year, month);
             return {
               id: d.id,
               ownerId: String(data.ownerId),
               closingCode: String(data.closingCode ?? d.id),
               clientId: String(data.clientId),
               clientNameSnapshot: String(data.clientNameSnapshot ?? ''),
-              month: Number(data.month ?? 1),
-              year: Number(data.year ?? 2026),
+              startDate: typeof data.startDate === 'string' && data.startDate ? data.startDate : fallbackRange.startDate,
+              endDate: typeof data.endDate === 'string' && data.endDate ? data.endDate : fallbackRange.endDate,
+              month,
+              year,
               status: (data.status === 'finalized' ? 'finalized' : 'open') as 'open' | 'finalized',
               grossSalesCents: Number(data.grossSalesCents ?? 0),
               additionsCents: Number(data.additionsCents ?? 0),
@@ -372,7 +443,10 @@ export function subscribeOwnerCollections(
               updatedAt: toMillis(data.updatedAt),
             };
           })
-          .sort((a, b) => b.year - a.year || b.month - a.month || b.updatedAt - a.updatedAt);
+          .sort((a, b) => {
+            if (b.endDate !== a.endDate) return b.endDate.localeCompare(a.endDate);
+            return b.updatedAt - a.updatedAt;
+          });
         callbacks.onClosings(items);
       },
       handleErr('monthlyClosings'),
@@ -698,6 +772,7 @@ export async function deleteTransactionDoc(txId: string): Promise<void> {
 export async function createClosingAdjustmentDoc(
   uid: string,
   input: {
+    closingId?: string;
     clientId: string;
     month: number;
     year: number;
@@ -712,7 +787,7 @@ export async function createClosingAdjustmentDoc(
   const description = clampString(input.description, FIELD_LIMITS.adjustmentDescriptionMax);
   if (!description) throw new Error('Informe a descrição da adição ou ajuste.');
   const totalCents = calculateLineTotalCents(input.quantity, input.unitPriceCents);
-  const closingId = buildClosingId(input.clientId, input.year, input.month);
+  const closingId = input.closingId || buildClosingId(input.clientId, input.year, input.month);
   const id = generateSafeId('adj');
 
   try {
@@ -757,7 +832,7 @@ export async function finalizeMonthlyClosingDoc(params: {
   existingClosing: MonthlyClosing | null;
 }): Promise<string> {
   const { uid, actorEmail, clientName, consolidated, existingClosing } = params;
-  const closingId = buildClosingId(consolidated.clientId, consolidated.year, consolidated.month);
+  const closingId = consolidated.closingId;
   const ref = doc(db, 'monthlyClosings', closingId);
 
   try {
@@ -783,9 +858,15 @@ export async function finalizeMonthlyClosingDoc(params: {
     } else {
       await setDoc(ref, {
         ownerId: uid,
-        closingCode: buildClosingCode(consolidated.year, consolidated.month, consolidated.clientId),
+        closingCode: buildPeriodClosingCode(
+          consolidated.startDate,
+          consolidated.endDate,
+          consolidated.clientId,
+        ),
         clientId: consolidated.clientId,
         clientNameSnapshot: clampString(clientName, FIELD_LIMITS.clientNameMax),
+        startDate: consolidated.startDate,
+        endDate: consolidated.endDate,
         month: consolidated.month,
         year: consolidated.year,
         status: 'finalized',
@@ -836,5 +917,160 @@ export async function deleteMonthlyClosingDoc(closingId: string): Promise<void> 
     await deleteDoc(doc(db, 'monthlyClosings', closingId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `monthlyClosings/${closingId}`);
+  }
+}
+
+// =========================================================================
+// Physical Store (Loja Física) CRUD Operations
+// =========================================================================
+
+export async function createStoreProductDoc(
+  uid: string,
+  input: {
+    name: string;
+    unit: string;
+    unitPriceCents: number;
+    status: EntityStatus;
+  },
+): Promise<string> {
+  const name = clampString(input.name, FIELD_LIMITS.productNameMax);
+  const unit = clampString(input.unit || 'un', FIELD_LIMITS.unitMax);
+  if (!name) throw new Error('Informe o nome do produto da loja física.');
+  if (!Number.isInteger(input.unitPriceCents) || input.unitPriceCents < 0) {
+    throw new Error('O preço unitário deve ser maior ou igual a zero.');
+  }
+  const id = generateSafeId('sprd');
+  try {
+    await setDoc(doc(db, 'storeProducts', id), {
+      ownerId: uid,
+      name,
+      unit,
+      unitPriceCents: input.unitPriceCents,
+      status: input.status,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `storeProducts/${id}`);
+  }
+}
+
+export async function updateStoreProductDoc(
+  storeProductId: string,
+  input: {
+    name: string;
+    unit: string;
+    unitPriceCents: number;
+    status: EntityStatus;
+  },
+): Promise<void> {
+  const name = clampString(input.name, FIELD_LIMITS.productNameMax);
+  const unit = clampString(input.unit || 'un', FIELD_LIMITS.unitMax);
+  if (!name) throw new Error('Informe o nome do produto da loja física.');
+  if (!Number.isInteger(input.unitPriceCents) || input.unitPriceCents < 0) {
+    throw new Error('O preço unitário deve ser maior ou igual a zero.');
+  }
+  try {
+    await updateDoc(doc(db, 'storeProducts', storeProductId), {
+      name,
+      unit,
+      unitPriceCents: input.unitPriceCents,
+      status: input.status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `storeProducts/${storeProductId}`);
+  }
+}
+
+export async function createStoreDailyEntryDoc(
+  uid: string,
+  input: {
+    storeProductId: string;
+    productNameSnapshot: string;
+    unitSnapshot: string;
+    date: string;
+    soldQuantity: number;
+    leftoverQuantity: number;
+    unitPriceCents: number;
+    notes: string;
+  },
+): Promise<string> {
+  if (!input.storeProductId) throw new Error('Selecione um produto da loja física.');
+  const { year, month } = parseDateParts(input.date);
+  const totalSalesCents = calculateStoreEntryTotalCents(
+    input.soldQuantity,
+    input.leftoverQuantity,
+    input.unitPriceCents,
+  );
+  const id = generateSafeId('sday');
+  try {
+    await setDoc(doc(db, 'storeDailyEntries', id), {
+      ownerId: uid,
+      storeProductId: input.storeProductId,
+      productNameSnapshot: clampString(input.productNameSnapshot, FIELD_LIMITS.productNameMax),
+      unitSnapshot: clampString(input.unitSnapshot || 'un', FIELD_LIMITS.unitMax),
+      date: input.date,
+      year,
+      month,
+      soldQuantity: input.soldQuantity,
+      leftoverQuantity: input.leftoverQuantity,
+      unitPriceCents: input.unitPriceCents,
+      totalSalesCents,
+      notes: clampString(input.notes, FIELD_LIMITS.txNotesMax),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `storeDailyEntries/${id}`);
+  }
+}
+
+export async function updateStoreDailyEntryDoc(
+  entryId: string,
+  input: {
+    storeProductId: string;
+    productNameSnapshot: string;
+    unitSnapshot: string;
+    date: string;
+    soldQuantity: number;
+    leftoverQuantity: number;
+    unitPriceCents: number;
+    notes: string;
+  },
+): Promise<void> {
+  const { year, month } = parseDateParts(input.date);
+  const totalSalesCents = calculateStoreEntryTotalCents(
+    input.soldQuantity,
+    input.leftoverQuantity,
+    input.unitPriceCents,
+  );
+  try {
+    await updateDoc(doc(db, 'storeDailyEntries', entryId), {
+      storeProductId: input.storeProductId,
+      productNameSnapshot: clampString(input.productNameSnapshot, FIELD_LIMITS.productNameMax),
+      unitSnapshot: clampString(input.unitSnapshot || 'un', FIELD_LIMITS.unitMax),
+      date: input.date,
+      year,
+      month,
+      soldQuantity: input.soldQuantity,
+      leftoverQuantity: input.leftoverQuantity,
+      unitPriceCents: input.unitPriceCents,
+      totalSalesCents,
+      notes: clampString(input.notes, FIELD_LIMITS.txNotesMax),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `storeDailyEntries/${entryId}`);
+  }
+}
+
+export async function deleteStoreDailyEntryDoc(entryId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'storeDailyEntries', entryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `storeDailyEntries/${entryId}`);
   }
 }

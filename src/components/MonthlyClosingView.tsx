@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  CalendarRange,
   CheckCircle2,
   Download,
   Eye,
@@ -20,32 +22,47 @@ import {
   MonthlyClosing,
 } from '../types/domain';
 import {
-  buildClosingCode,
-  buildClosingId,
+  buildPeriodClosingCode,
+  buildPeriodClosingId,
   centsToInputString,
-  consolidateMonthlyClosing,
+  consolidateClosingByPeriod,
   formatCentsBRL,
+  formatClosingPeriodLabel,
   formatDateBR,
   formatDateTimeBR,
-  formatMonthYearPT,
   getClientProductPriceCents,
   getCurrentMonthYearSaoPaulo,
+  getMonthDateRangeISO,
+  getTodaySaoPauloISO,
   groupTransactionsByDate,
+  isFullMonthRange,
   parseCurrencyToCents,
+  parseDateParts,
 } from '../utils/finance';
 import { generateClosingPdf } from '../utils/pdfGenerator';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface MonthlyClosingViewProps {
   initialClientId?: string | null;
-  initialMonth?: number | null;
-  initialYear?: number | null;
+  initialStartDate?: string | null;
+  initialEndDate?: string | null;
+}
+
+type PeriodMode = 'custom' | 'month';
+
+function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
+  const { year, month, day } = parseDateParts(isoDate);
+  const dt = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function MonthlyClosingView({
   initialClientId = null,
-  initialMonth = null,
-  initialYear = null,
+  initialStartDate = null,
+  initialEndDate = null,
 }: MonthlyClosingViewProps) {
   const {
     user,
@@ -64,10 +81,37 @@ export function MonthlyClosingView({
   } = useApp();
 
   const { month: curMonth, year: curYear } = useMemo(() => getCurrentMonthYearSaoPaulo(), []);
+  const defaultRange = useMemo(() => getMonthDateRangeISO(curYear, curMonth), [curYear, curMonth]);
 
   const [selectedClientId, setSelectedClientId] = useState<string>(initialClientId ?? '');
-  const [month, setMonth] = useState<number>(initialMonth ?? curMonth);
-  const [year, setYear] = useState<number>(initialYear ?? curYear);
+  const [periodMode, setPeriodMode] = useState<PeriodMode>(() => {
+    if (initialStartDate && initialEndDate) {
+      return isFullMonthRange(initialStartDate, initialEndDate) ? 'month' : 'custom';
+    }
+    return 'custom';
+  });
+  const [startDate, setStartDate] = useState<string>(initialStartDate ?? defaultRange.startDate);
+  const [endDate, setEndDate] = useState<string>(initialEndDate ?? defaultRange.endDate);
+  const [month, setMonth] = useState<number>(() => {
+    if (initialEndDate) {
+      try {
+        return parseDateParts(initialEndDate).month;
+      } catch {
+        return curMonth;
+      }
+    }
+    return curMonth;
+  });
+  const [year, setYear] = useState<number>(() => {
+    if (initialEndDate) {
+      try {
+        return parseDateParts(initialEndDate).year;
+      } catch {
+        return curYear;
+      }
+    }
+    return curYear;
+  });
 
   // Manual addition modal
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -90,9 +134,19 @@ export function MonthlyClosingView({
 
   useEffect(() => {
     if (initialClientId) setSelectedClientId(initialClientId);
-    if (initialMonth) setMonth(initialMonth);
-    if (initialYear) setYear(initialYear);
-  }, [initialClientId, initialMonth, initialYear]);
+    if (initialStartDate && initialEndDate) {
+      setStartDate(initialStartDate);
+      setEndDate(initialEndDate);
+      try {
+        const endParts = parseDateParts(initialEndDate);
+        setMonth(endParts.month);
+        setYear(endParts.year);
+      } catch {
+        // Ignore malformed date
+      }
+      setPeriodMode(isFullMonthRange(initialStartDate, initialEndDate) ? 'month' : 'custom');
+    }
+  }, [initialClientId, initialStartDate, initialEndDate]);
 
   useEffect(() => {
     if (!selectedClientId && clients.length > 0) {
@@ -116,45 +170,119 @@ export function MonthlyClosingView({
     }
   }, [addType, selectedClientId, addProductId, clientPrices]);
 
+  const handleSwitchMode = (mode: PeriodMode) => {
+    setPeriodMode(mode);
+    if (mode === 'month') {
+      const range = getMonthDateRangeISO(year, month);
+      setStartDate(range.startDate);
+      setEndDate(range.endDate);
+    }
+  };
+
+  const handleSelectMonthYear = (nextMonth: number, nextYear: number) => {
+    setMonth(nextMonth);
+    setYear(nextYear);
+    const range = getMonthDateRangeISO(nextYear, nextMonth);
+    setStartDate(range.startDate);
+    setEndDate(range.endDate);
+  };
+
+  const applyQuickPreset = (preset: 'month' | 'first_half' | 'second_half' | 'last_7') => {
+    setPeriodMode('custom');
+    if (preset === 'last_7') {
+      const today = getTodaySaoPauloISO();
+      const start = shiftIsoDateDays(today, -6);
+      setStartDate(start);
+      setEndDate(today);
+      const endParts = parseDateParts(today);
+      setMonth(endParts.month);
+      setYear(endParts.year);
+      return;
+    }
+
+    const baseYear = curYear;
+    const baseMonth = curMonth;
+    const mm = String(baseMonth).padStart(2, '0');
+    const full = getMonthDateRangeISO(baseYear, baseMonth);
+
+    setMonth(baseMonth);
+    setYear(baseYear);
+
+    if (preset === 'month') {
+      setStartDate(full.startDate);
+      setEndDate(full.endDate);
+    } else if (preset === 'first_half') {
+      setStartDate(`${baseYear}-${mm}-01`);
+      setEndDate(`${baseYear}-${mm}-15`);
+    } else {
+      setStartDate(`${baseYear}-${mm}-16`);
+      setEndDate(full.endDate);
+    }
+  };
+
   const selectedClient = useMemo(
     () => clients.find((c) => c.id === selectedClientId) ?? null,
     [clients, selectedClientId],
   );
 
+  const isDateRangeValid = useMemo(() => {
+    if (!startDate || !endDate) return false;
+    if (startDate > endDate) return false;
+    try {
+      parseDateParts(startDate);
+      parseDateParts(endDate);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [startDate, endDate]);
+
+  const endDateParts = useMemo(() => {
+    if (!isDateRangeValid) return { year: curYear, month: curMonth, day: 1 };
+    return parseDateParts(endDate);
+  }, [isDateRangeValid, endDate, curYear, curMonth]);
+
   const closingId = useMemo(
-    () => (selectedClientId ? buildClosingId(selectedClientId, year, month) : ''),
-    [selectedClientId, year, month],
+    () =>
+      selectedClientId && isDateRangeValid
+        ? buildPeriodClosingId(selectedClientId, startDate, endDate)
+        : '',
+    [selectedClientId, isDateRangeValid, startDate, endDate],
+  );
+
+  const periodLabel = useMemo(
+    () => (isDateRangeValid ? formatClosingPeriodLabel(startDate, endDate) : 'Período inválido'),
+    [isDateRangeValid, startDate, endDate],
   );
 
   const existingClosing = useMemo(
-    () => monthlyClosings.find((c) => c.id === closingId) ?? null,
+    () => (closingId ? monthlyClosings.find((c) => c.id === closingId) ?? null : null),
     [monthlyClosings, closingId],
   );
 
   const isFinalized = existingClosing?.status === 'finalized';
 
   const liveConsolidated = useMemo(() => {
-    if (!selectedClientId) return null;
-    return consolidateMonthlyClosing({
+    if (!selectedClientId || !isDateRangeValid) return null;
+    return consolidateClosingByPeriod({
       clientId: selectedClientId,
-      month,
-      year,
+      startDate,
+      endDate,
       transactions,
       adjustments: closingAdjustments,
     });
-  }, [selectedClientId, month, year, transactions, closingAdjustments]);
+  }, [selectedClientId, isDateRangeValid, startDate, endDate, transactions, closingAdjustments]);
 
-  const periodAdjustments = useMemo(
-    () =>
-      closingAdjustments.filter(
-        (a) => a.clientId === selectedClientId && a.year === year && a.month === month,
-      ),
-    [closingAdjustments, selectedClientId, year, month],
-  );
+  const periodAdjustments = useMemo(() => {
+    if (!selectedClientId || !closingId) return [];
+    return closingAdjustments.filter(
+      (a) => a.clientId === selectedClientId && a.closingId === closingId,
+    );
+  }, [closingAdjustments, selectedClientId, closingId]);
 
   // When finalized, strictly preserve the frozen historical snapshot stored in Firestore
   const activeClosingView: MonthlyClosing | null = useMemo(() => {
-    if (!selectedClient) return null;
+    if (!selectedClient || !isDateRangeValid) return null;
     if (isFinalized && existingClosing) {
       return existingClosing;
     }
@@ -163,11 +291,14 @@ export function MonthlyClosingView({
       id: closingId,
       ownerId: user?.uid ?? '',
       closingCode:
-        existingClosing?.closingCode ?? buildClosingCode(year, month, selectedClient.id),
+        existingClosing?.closingCode ??
+        buildPeriodClosingCode(startDate, endDate, selectedClient.id),
       clientId: selectedClient.id,
       clientNameSnapshot: selectedClient.name,
-      month,
-      year,
+      month: endDateParts.month,
+      year: endDateParts.year,
+      startDate,
+      endDate,
       status: 'open',
       grossSalesCents: liveConsolidated.grossSalesCents,
       additionsCents: liveConsolidated.additionsCents,
@@ -188,13 +319,16 @@ export function MonthlyClosingView({
     };
   }, [
     selectedClient,
+    isDateRangeValid,
     isFinalized,
     existingClosing,
     liveConsolidated,
     closingId,
     user?.uid,
-    year,
-    month,
+    startDate,
+    endDate,
+    endDateParts.month,
+    endDateParts.year,
   ]);
 
   const dailyGroups = useMemo(() => {
@@ -211,7 +345,7 @@ export function MonthlyClosingView({
 
   const handleSubmitAddition = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedClient || isFinalized) return;
+    if (!selectedClient || !isDateRangeValid || isFinalized) return;
     setAddError(null);
 
     const qty = addType === 'financial_adjustment' ? 1 : Number.parseInt(addQtyStr, 10);
@@ -244,9 +378,10 @@ export function MonthlyClosingView({
     setBusy(true);
     try {
       await addClosingAdjustment({
+        closingId,
         clientId: selectedClient.id,
-        month,
-        year,
+        month: endDateParts.month,
+        year: endDateParts.year,
         type: addType,
         productId: addType === 'product_addition' ? addProductId : '',
         productName: prodName,
@@ -315,7 +450,19 @@ export function MonthlyClosingView({
         setPdfPreviewFilename(filename);
       } else if (mode === 'share') {
         const file = new File([blob], filename, { type: 'application/pdf' });
-        const summaryText = `Fechamento Mensal - ${activeClosingView.clientNameSnapshot} (${formatMonthYearPT(activeClosingView.month, activeClosingView.year)})\nVendas: ${formatCentsBRL(activeClosingView.grossSalesCents)}\nAdições: + ${formatCentsBRL(activeClosingView.additionsCents)}\nTrocas: - ${formatCentsBRL(activeClosingView.exchangesCents)}\nTOTAL LÍQUIDO: ${formatCentsBRL(activeClosingView.netTotalCents)}`;
+        const summaryLines = [
+          `Fechamento - ${activeClosingView.clientNameSnapshot}`,
+          `Período: ${periodLabel}`,
+          `Vendas: ${formatCentsBRL(activeClosingView.grossSalesCents)}`,
+        ];
+        if (activeClosingView.additionsCents > 0) {
+          summaryLines.push(`Adições: + ${formatCentsBRL(activeClosingView.additionsCents)}`);
+        }
+        if (activeClosingView.exchangesCents > 0) {
+          summaryLines.push(`Trocas: - ${formatCentsBRL(activeClosingView.exchangesCents)}`);
+        }
+        summaryLines.push(`TOTAL A PAGAR: ${formatCentsBRL(activeClosingView.netTotalCents)}`);
+        const summaryText = summaryLines.join('\n');
 
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({
@@ -356,14 +503,14 @@ export function MonthlyClosingView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Fechamento mensal</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Fechamento</h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Consolide vendas, trocas e adições manuais por cliente e gere o demonstrativo em PDF.
+            Selecione o cliente e o período desejado (datas personalizadas ou mês inteiro) para consolidar e gerar o PDF.
           </p>
         </div>
 
         {activeClosingView && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={busy}
@@ -371,7 +518,7 @@ export function MonthlyClosingView({
               className="min-h-[44px] px-4 py-2.5 inline-flex items-center gap-2 rounded-xl bg-brand-800 text-xs sm:text-sm font-semibold text-white hover:bg-brand-900 transition-colors whitespace-nowrap"
             >
               <Download className="h-4 w-4" />
-              GERAR PDF DO FECHAMENTO
+              Baixar PDF
             </button>
             <button
               type="button"
@@ -398,7 +545,69 @@ export function MonthlyClosingView({
       </div>
 
       {/* Period & Client Selectors */}
-      <section className="rounded-2xl bg-white border border-slate-200/75 p-4 sm:p-5">
+      <section className="rounded-2xl bg-white border border-slate-200/75 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 self-start">
+            <button
+              type="button"
+              onClick={() => handleSwitchMode('custom')}
+              className={`min-h-[38px] px-3.5 py-1.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                periodMode === 'custom'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarRange className="h-3.5 w-3.5" />
+              Período personalizado
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchMode('month')}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                periodMode === 'month'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Mês inteiro
+            </button>
+          </div>
+
+          {periodMode === 'custom' && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-slate-400 mr-1 hidden sm:inline">Atalhos:</span>
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('month')}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 text-slate-700 font-medium hover:bg-emerald-50 hover:border-brand-700/30 hover:text-brand-900 transition-colors"
+              >
+                Mês atual
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('first_half')}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 text-slate-700 font-medium hover:bg-emerald-50 hover:border-brand-700/30 hover:text-brand-900 transition-colors"
+              >
+                1ª quinzena (01–15)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('second_half')}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 text-slate-700 font-medium hover:bg-emerald-50 hover:border-brand-700/30 hover:text-brand-900 transition-colors"
+              >
+                2ª quinzena (16–fim)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickPreset('last_7')}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 text-slate-700 font-medium hover:bg-emerald-50 hover:border-brand-700/30 hover:text-brand-900 transition-colors"
+              >
+                Últimos 7 dias
+              </button>
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
           <div className="sm:col-span-6">
             <label htmlFor="closing-client" className="block text-xs font-semibold text-slate-600 mb-1.5">
@@ -419,49 +628,110 @@ export function MonthlyClosingView({
             </select>
           </div>
 
-          <div className="sm:col-span-3">
-            <label htmlFor="closing-month" className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Mês
-            </label>
-            <select
-              id="closing-month"
-              value={month}
-              onChange={(e) => setMonth(Number(e.target.value))}
-              className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-brand-700 focus:bg-white focus:outline-none"
-            >
-              {MONTH_NAMES_PT.map((label, idx) => (
-                <option key={label} value={idx + 1}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {periodMode === 'custom' ? (
+            <>
+              <div className="sm:col-span-3">
+                <label htmlFor="closing-start-date" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Data inicial
+                </label>
+                <input
+                  id="closing-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-brand-700 focus:bg-white focus:outline-none tabular-nums"
+                />
+              </div>
 
-          <div className="sm:col-span-3">
-            <label htmlFor="closing-year" className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Ano
-            </label>
-            <select
-              id="closing-year"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-brand-700 focus:bg-white focus:outline-none"
-            >
-              {availableYears.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div className="sm:col-span-3">
+                <label htmlFor="closing-end-date" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Data final
+                </label>
+                <input
+                  id="closing-end-date"
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => {
+                    const nextEnd = e.target.value;
+                    setEndDate(nextEnd);
+                    try {
+                      const parts = parseDateParts(nextEnd);
+                      setMonth(parts.month);
+                      setYear(parts.year);
+                    } catch {
+                      // Ignore incomplete date typing
+                    }
+                  }}
+                  className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-brand-700 focus:bg-white focus:outline-none tabular-nums"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="sm:col-span-3">
+                <label htmlFor="closing-month" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Mês
+                </label>
+                <select
+                  id="closing-month"
+                  value={month}
+                  onChange={(e) => handleSelectMonthYear(Number(e.target.value), year)}
+                  className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-brand-700 focus:bg-white focus:outline-none"
+                >
+                  {MONTH_NAMES_PT.map((label, idx) => (
+                    <option key={label} value={idx + 1}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-3">
+                <label htmlFor="closing-year" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Ano
+                </label>
+                <select
+                  id="closing-year"
+                  value={year}
+                  onChange={(e) => handleSelectMonthYear(month, Number(e.target.value))}
+                  className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-brand-700 focus:bg-white focus:outline-none"
+                >
+                  {availableYears.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
         </div>
+
+        {!isDateRangeValid && (
+          <div
+            role="alert"
+            className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700 flex items-center gap-2"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              Período inválido: a data inicial não pode ser maior que a data final.
+            </span>
+          </div>
+        )}
       </section>
 
-      {!activeClosingView || !selectedClient ? (
+      {!selectedClient ? (
         <div className="rounded-2xl bg-white border border-slate-200/75 p-10 text-center">
           <p className="text-base font-bold text-slate-900">Selecione um cliente para gerar o fechamento</p>
           <p className="mt-1 text-sm text-slate-500">
-            Cadastre pelo menos um cliente para visualizar o demonstrativo financeiro mensal.
+            Cadastre pelo menos um cliente para visualizar o demonstrativo financeiro do período.
+          </p>
+        </div>
+      ) : !isDateRangeValid || !activeClosingView ? (
+        <div className="rounded-2xl bg-white border border-slate-200/75 p-10 text-center">
+          <p className="text-base font-bold text-slate-900">Ajuste as datas do período</p>
+          <p className="mt-1 text-sm text-slate-500">
+            Escolha uma data inicial anterior ou igual à data final para consolidar os lançamentos.
           </p>
         </div>
       ) : (
@@ -475,7 +745,7 @@ export function MonthlyClosingView({
                     {isFinalized ? 'FINALIZADO' : 'EM ABERTO'}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>{formatMonthYearPT(month, year)}</span>
+                  <span>{periodLabel}</span>
                   <span aria-hidden="true">·</span>
                   <span>Código {activeClosingView.closingCode}</span>
                 </p>
@@ -573,7 +843,7 @@ export function MonthlyClosingView({
               <div>
                 <h3 className="text-base font-bold text-slate-900">1. Consolidação das vendas</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Agrupamento por produto e preço unitário histórico aplicado
+                  Agrupamento por produto e preço unitário histórico aplicado no período
                 </p>
               </div>
               <p className="text-sm font-bold text-brand-800 tabular-nums">
@@ -583,7 +853,7 @@ export function MonthlyClosingView({
 
             {activeClosingView.salesSummary.length === 0 ? (
               <div className="p-6 text-sm text-slate-500 text-center">
-                Nenhuma venda registrada neste período.
+                Nenhuma venda registrada entre {formatDateBR(startDate)} e {formatDateBR(endDate)}.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -762,7 +1032,7 @@ export function MonthlyClosingView({
             <div className="p-5 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">4. Resumo por data</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Conferência cronológica de tudo o que aconteceu ao longo do mês
+                Conferência cronológica dos lançamentos incluídos em {periodLabel}
               </p>
             </div>
 
@@ -975,7 +1245,7 @@ export function MonthlyClosingView({
                   onChange={(e) => setAddDescription(e.target.value)}
                   placeholder={
                     addType === 'product_addition'
-                      ? 'Ex.: Adição referente ao mês'
+                      ? 'Ex.: Adição referente ao período'
                       : 'Ex.: Ajuste financeiro de entrega especial'
                   }
                   className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm"
@@ -1018,7 +1288,7 @@ export function MonthlyClosingView({
         </div>
       )}
 
-      {/* Tela de Conferência Antes de Concluir o Fechamento (Seção 12) */}
+      {/* Tela de Conferência Antes de Concluir o Fechamento */}
       {reviewOpen && activeClosingView && (
         <div
           role="dialog"
@@ -1033,7 +1303,7 @@ export function MonthlyClosingView({
                   Conferência do fechamento
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {activeClosingView.clientNameSnapshot} · {formatMonthYearPT(month, year)}
+                  {activeClosingView.clientNameSnapshot} · {periodLabel}
                 </p>
               </div>
               <button
@@ -1081,9 +1351,9 @@ export function MonthlyClosingView({
               </div>
 
               <p className="text-xs text-slate-500 leading-relaxed">
-                Ao confirmar, o fechamento será salvo com status <strong>FINALIZADO</strong>,
-                preservando os valores e preços históricos e bloqueando alterações acidentais neste
-                período.
+                Ao confirmar, o fechamento do período <strong>{periodLabel}</strong> será salvo com
+                status <strong>FINALIZADO</strong>, preservando os valores e preços históricos e
+                bloqueando alterações acidentais nestas datas.
               </p>
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">

@@ -42,10 +42,11 @@ export type NavSection =
   | 'dashboard'
   | 'clients'
   | 'products'
-  | 'transactions'
   | 'closing'
   | 'history'
   | 'settings';
+
+export type ClientsSubTab = 'clients' | 'store';
 
 export interface CompanySettings {
   id: string;
@@ -78,6 +79,35 @@ export interface Product {
   description: string;
   unit: string;
   status: EntityStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoreProduct {
+  id: string;
+  ownerId: string;
+  name: string;
+  unit: string;
+  unitPriceCents: number;
+  status: EntityStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoreDailyEntry {
+  id: string;
+  ownerId: string;
+  storeProductId: string;
+  productNameSnapshot: string;
+  unitSnapshot: string;
+  date: string; // YYYY-MM-DD
+  year: number;
+  month: number; // 1..12
+  soldQuantity: number;
+  leftoverQuantity: number;
+  unitPriceCents: number;
+  totalSalesCents: number;
+  notes: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -176,6 +206,8 @@ export interface MonthlyClosing {
   closingCode: string;
   clientId: string;
   clientNameSnapshot: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
   month: number;
   year: number;
   status: ClosingStatus;

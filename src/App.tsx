@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  ClipboardList,
   FileSpreadsheet,
   History,
   Home,
@@ -14,29 +13,27 @@ import {
   X,
 } from 'lucide-react';
 import { AppProvider, useApp } from './contexts/AppContext';
-import { NavSection } from './types/domain';
+import { ClientsSubTab, NavSection } from './types/domain';
 import { BrandLogo } from './components/BrandLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
 import { ClientsView } from './components/ClientsView';
 import { ProductsView } from './components/ProductsView';
-import { TransactionsView } from './components/TransactionsView';
 import { MonthlyClosingView } from './components/MonthlyClosingView';
 import { HistoryView } from './components/HistoryView';
 import { SettingsView } from './components/SettingsView';
 
 const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: typeof Home }[] = [
   { id: 'dashboard', label: 'Início', shortLabel: 'Início', icon: Home },
-  { id: 'transactions', label: 'Lançamentos', shortLabel: 'Lançar', icon: ClipboardList },
   { id: 'clients', label: 'Clientes', shortLabel: 'Clientes', icon: Users },
   { id: 'products', label: 'Produtos', shortLabel: 'Produtos', icon: Package },
-  { id: 'closing', label: 'Fechamento mensal', shortLabel: 'Fechar', icon: FileSpreadsheet },
+  { id: 'closing', label: 'Fechamento', shortLabel: 'Fechar', icon: FileSpreadsheet },
   { id: 'history', label: 'Histórico', shortLabel: 'Histórico', icon: History },
   { id: 'settings', label: 'Configurações', shortLabel: 'Ajustes', icon: Settings },
 ];
 
-const MOBILE_PRIMARY_TABS: NavSection[] = ['dashboard', 'transactions', 'clients', 'closing'];
+const MOBILE_PRIMARY_TABS: NavSection[] = ['dashboard', 'clients', 'products', 'closing'];
 
 function AppShell() {
   const {
@@ -56,33 +53,36 @@ function AppShell() {
 
   // Cross-view navigation context
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [clientsSubTab, setClientsSubTab] = useState<ClientsSubTab>('clients');
   const [openNewClientSignal, setOpenNewClientSignal] = useState(0);
   const [openNewProductSignal, setOpenNewProductSignal] = useState(0);
-  const [openNewTxSignal, setOpenNewTxSignal] = useState(0);
-  const [txInitialClientId, setTxInitialClientId] = useState<string | null>(null);
   const [closingTarget, setClosingTarget] = useState<{
     clientId: string | null;
-    month: number | null;
-    year: number | null;
-  }>({ clientId: null, month: null, year: null });
+    startDate: string | null;
+    endDate: string | null;
+  }>({ clientId: null, startDate: null, endDate: null });
 
   const handleNavigate = useCallback(
-    (target: NavSection, options?: { openNewModal?: boolean; clientId?: string }) => {
+    (
+      target: NavSection,
+      options?: { openNewModal?: boolean; clientId?: string; subTab?: ClientsSubTab },
+    ) => {
       setSection(target);
       setMobileMenuOpen(false);
 
       if (target === 'clients') {
         if (options?.clientId) {
+          setClientsSubTab('clients');
           setSelectedClientId(options.clientId);
-        } else if (options?.openNewModal) {
+        } else {
           setSelectedClientId(null);
-          setOpenNewClientSignal((n) => n + 1);
+          setClientsSubTab(options?.subTab ?? 'clients');
+          if (options?.openNewModal) {
+            setOpenNewClientSignal((n) => n + 1);
+          }
         }
       } else if (target === 'products' && options?.openNewModal) {
         setOpenNewProductSignal((n) => n + 1);
-      } else if (target === 'transactions') {
-        if (options?.clientId) setTxInitialClientId(options.clientId);
-        if (options?.openNewModal) setOpenNewTxSignal((n) => n + 1);
       }
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -90,16 +90,19 @@ function AppShell() {
     [],
   );
 
-  const handleGoToClosing = useCallback((clientId: string, month?: number, year?: number) => {
-    setClosingTarget({
-      clientId,
-      month: month ?? null,
-      year: year ?? null,
-    });
-    setSection('closing');
-    setMobileMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleGoToClosing = useCallback(
+    (clientId: string, startDate?: string, endDate?: string) => {
+      setClosingTarget({
+        clientId,
+        startDate: startDate ?? null,
+        endDate: endDate ?? null,
+      });
+      setSection('closing');
+      setMobileMenuOpen(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [],
+  );
 
   // Splash Loading Screen (with original Padronharia Logo)
   if (!authReady) {
@@ -229,35 +232,21 @@ function AppShell() {
               {section === 'clients' && (
                 <ClientsView
                   openNewSignal={openNewClientSignal}
+                  subTab={clientsSubTab}
+                  onSubTabChange={setClientsSubTab}
                   selectedClientId={selectedClientId}
                   onSelectClient={setSelectedClientId}
-                  onQuickTransaction={(cid) => {
-                    setTxInitialClientId(cid);
-                    setOpenNewTxSignal((n) => n + 1);
-                    setSection('transactions');
-                  }}
                   onGoToClosing={handleGoToClosing}
                 />
               )}
 
               {section === 'products' && <ProductsView openNewSignal={openNewProductSignal} />}
 
-              {section === 'transactions' && (
-                <TransactionsView
-                  openNewSignal={openNewTxSignal}
-                  initialClientId={txInitialClientId}
-                  onGoToClientPrices={(cid) => {
-                    setSelectedClientId(cid);
-                    setSection('clients');
-                  }}
-                />
-              )}
-
               {section === 'closing' && (
                 <MonthlyClosingView
                   initialClientId={closingTarget.clientId}
-                  initialMonth={closingTarget.month}
-                  initialYear={closingTarget.year}
+                  initialStartDate={closingTarget.startDate}
+                  initialEndDate={closingTarget.endDate}
                 />
               )}
 
@@ -301,7 +290,7 @@ function AppShell() {
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             className={`flex flex-col items-center justify-center min-h-[48px] transition-colors ${
-              section === 'products' || section === 'history' || section === 'settings'
+              section === 'history' || section === 'settings'
                 ? 'text-brand-700'
                 : 'text-slate-400 hover:text-slate-600'
             }`}
