@@ -1,0 +1,1001 @@
+# PROMPT MESTRE — FECHAMENTO PADRONHARIA
+
+## Sistema de controle de vendas, trocas e fechamento mensal
+
+Atue como um engenheiro de software sênior, especialista em desenvolvimento Full Stack, UX/UI Design, Firebase, Next.js, segurança de aplicações e geração de documentos PDF.
+
+Sua missão é desenvolver um sistema web completo, funcional e profissional chamado **Fechamento Padronharia**.
+
+O sistema será utilizado para registrar vendas diárias de produtos para diferentes clientes, controlar quantidades, valores individuais, trocas, adições e realizar automaticamente o fechamento financeiro mensal de cada cliente, gerando um demonstrativo detalhado em PDF.
+
+**IMPORTANTE: NÃO DESENVOLVA APENAS UMA INTERFACE DEMONSTRATIVA.**
+
+Todas as funcionalidades devem funcionar de verdade, com persistência dos dados no Firebase, cálculos automáticos, autenticação, histórico de movimentações e geração de documentos.
+
+---
+
+# 1. IDENTIDADE DO PROJETO
+
+**Nome do sistema:** Fechamento Padronharia.
+
+**Logo principal:**
+[https://i.postimg.cc/C1dXrjWq/LOGO-1.png](https://i.postimg.cc/C1dXrjWq/LOGO-1.png)
+
+A logo deverá aparecer:
+
+- No cabeçalho da aplicação.
+- Na tela de login.
+- Na tela principal, respeitando as proporções originais.
+- Em todos os PDFs gerados.
+- Em eventuais telas de carregamento.
+
+Não recrie, redesenhe ou modifique a logo. Utilize a imagem original fornecida.
+
+O nome da empresa deverá ser configurável nas configurações do sistema, permitindo que seja alterado sem precisar modificar o código.
+
+# 2. TECNOLOGIAS OBRIGATÓRIAS
+
+Desenvolva o sistema utilizando:
+
+- Front-end: Next.js ou React com TypeScript.
+- Interface: Tailwind CSS.
+- Hospedagem: Vercel.
+- Banco de dados: Firebase Firestore.
+- Autenticação: Firebase Authentication.
+- Geração de PDF: biblioteca confiável, como jsPDF ou equivalente.
+- Ícones: Lucide Icons.
+
+A aplicação deverá ser responsiva e otimizada prioritariamente para dispositivos móveis.
+
+## 2.1. CRIAÇÃO DE UM NOVO PROJETO FIREBASE
+
+ESTA É UMA EXIGÊNCIA FUNDAMENTAL.
+
+O sistema deverá utilizar um projeto Firebase totalmente novo e independente.
+
+Não utilize, não conecte e não reutilize nenhum projeto Firebase já existente, mesmo que haja outros projetos disponíveis na conta.
+
+Crie um projeto com o nome:
+
+**fechamento-pa**
+
+Se não for possível criar o projeto diretamente pelo ambiente de desenvolvimento, forneça instruções claras para sua criação no Firebase Console e solicite as credenciais do novo projeto.
+
+Não prossiga utilizando credenciais de projetos anteriores.
+
+Configure:
+
+- Firebase Authentication.
+- Cloud Firestore.
+- Regras de segurança do Firestore.
+- Índices necessários.
+- Variáveis de ambiente.
+- Integração com a Vercel.
+
+As credenciais deverão ser armazenadas em variáveis de ambiente, nunca diretamente no código-fonte.
+
+Crie um arquivo `.env.example` indicando todas as variáveis necessárias.
+
+Não exponha chaves privadas, tokens ou credenciais administrativas no navegador.
+
+A aplicação deverá funcionar exclusivamente com o novo projeto Firebase.
+
+# 3. IDENTIDADE VISUAL E EXPERIÊNCIA DO USUÁRIO
+
+Utilize a imagem anexada como referência de direção visual.
+
+Quero uma interface moderna, elegante, organizada e intuitiva, semelhante a um aplicativo financeiro profissional.
+
+## Características visuais:
+
+- Fundo predominantemente branco ou cinza muito claro.
+- Verde como cor principal da identidade visual.
+- Cartões com cantos arredondados.
+- Cabeçalho com destaque para o saldo financeiro.
+- Tipografia moderna e de fácil leitura.
+- Ícones minimalistas.
+- Botões de ação bem identificados.
+- Sombras discretas.
+- Espaçamento confortável.
+- Interface sem excesso de informações.
+
+Não copie literalmente o aplicativo da referência. Utilize apenas sua linguagem visual como inspiração.
+
+## Prioridade mobile
+
+O sistema deverá ser desenvolvido pensando primeiro no celular.
+
+No mobile:
+
+- Navegação inferior fixa ou de fácil acesso.
+- Botões grandes e fáceis de tocar.
+- Campos de preenchimento confortáveis.
+- Valores financeiros em destaque.
+- Listas organizadas em cartões.
+- Formulários que não exijam rolagem horizontal.
+- Menus simples e intuitivos.
+- Confirmações antes de ações importantes.
+
+No computador, adapte a interface para aproveitar melhor o espaço, utilizando menu lateral quando apropriado.
+
+# 4. AUTENTICAÇÃO E ACESSO
+
+O sistema deverá possuir uma tela inicial de login.
+
+Funcionalidades:
+
+- Login com e-mail e senha.
+- Cadastro inicial do administrador.
+- Recuperação de senha.
+- Encerramento de sessão.
+- Proteção de todas as páginas internas.
+- Persistência segura da sessão.
+
+Não permita que usuários não autenticados acessem informações de clientes, vendas ou fechamentos.
+
+O administrador deverá ser responsável pelo gerenciamento dos dados.
+
+Não disponibilize cadastro público irrestrito de usuários.
+
+# 5. ESTRUTURA DO SISTEMA
+
+Crie as seguintes seções principais:
+
+1. Início.
+2. Clientes.
+3. Produtos.
+4. Lançamentos.
+5. Fechamento mensal.
+6. Histórico.
+7. Configurações.
+
+Organize a navegação de maneira simples.
+
+# 6. DASHBOARD — TELA INICIAL
+
+A tela inicial deverá apresentar um resumo geral do sistema.
+
+Criar cartões com:
+
+- Total de clientes cadastrados.
+- Total de produtos cadastrados.
+- Valor total de vendas do mês.
+- Valor total de trocas.
+- Valor líquido acumulado.
+- Quantidade de lançamentos realizados.
+
+Criar também:
+
+**Movimentações recentes**
+
+Exibir os lançamentos mais recentes, informando:
+
+- Nome do cliente.
+- Produto.
+- Quantidade.
+- Tipo de movimentação.
+- Data.
+- Valor correspondente.
+
+Criar atalhos para:
+
+- Adicionar lançamento.
+- Cadastrar cliente.
+- Cadastrar produto.
+- Realizar fechamento mensal.
+
+O dashboard deverá atualizar automaticamente conforme os dados forem cadastrados.
+
+# 7. CADASTRO DE PRODUTOS
+
+Criar uma área exclusiva para cadastrar e gerenciar produtos.
+
+Exemplos de produtos:
+
+- Pamonha quente.
+- Pamonha fria.
+- Bolo assado.
+- Pedaço de bolo.
+
+Cada produto deverá possuir:
+
+- Nome.
+- Descrição opcional.
+- Unidade de medida.
+- Status: ativo ou inativo.
+- Data de cadastro.
+
+O sistema deverá permitir:
+
+- Adicionar produtos.
+- Editar produtos.
+- Desativar produtos.
+- Consultar produtos cadastrados.
+- Pesquisar produtos.
+
+IMPORTANTE: o preço não deverá ser obrigatoriamente definido no cadastro geral do produto.
+
+Os preços serão definidos individualmente no cadastro de cada cliente.
+
+Isso é fundamental porque o mesmo produto poderá ter preços diferentes para clientes diferentes.
+
+# 8. CADASTRO DE CLIENTES
+
+Criar uma seção para cadastrar clientes.
+
+Cada cliente deverá possuir:
+
+- Nome do cliente.
+- Telefone opcional.
+- CPF/CNPJ opcional.
+- Endereço opcional.
+- Observações.
+- Status: ativo ou inativo.
+- Data de cadastro.
+
+Dentro de cada cliente deverá existir uma área específica chamada:
+
+**Tabela de preços do cliente.**
+
+Nela, o administrador poderá selecionar os produtos cadastrados no sistema e definir o preço individual de cada um.
+
+Exemplo:
+
+CLIENTE 01
+
+| Produto        | Valor unitário |
+| -------------- | -------------: |
+| Pamonha quente |        R$ 3,00 |
+| Pamonha fria   |        R$ 2,50 |
+| Bolo assado    |       R$ 15,00 |
+| Pedaço de bolo |        R$ 5,00 |
+
+CLIENTE 02
+
+| Produto        | Valor unitário |
+| -------------- | -------------: |
+| Pamonha quente |        R$ 3,50 |
+| Pamonha fria   |        R$ 3,00 |
+| Bolo assado    |       R$ 18,00 |
+| Pedaço de bolo |        R$ 6,00 |
+
+Os valores acima são apenas exemplos.
+
+O sistema deverá permitir que cada cliente tenha sua própria tabela de preços.
+
+Um mesmo produto poderá possuir valores diferentes em cada cadastro.
+
+Não compartilhe automaticamente os preços de um cliente com outro.
+
+## 8.1. Área individual do cliente
+
+Ao abrir um cliente, deverá existir uma tela exclusiva contendo:
+
+- Informações cadastrais.
+- Tabela de preços.
+- Lançamentos do mês.
+- Total de vendas.
+- Total de trocas.
+- Total líquido.
+- Fechamentos anteriores.
+- Histórico completo.
+
+O usuário deverá conseguir visualizar todas as movimentações daquele cliente sem misturar informações de outros cadastros.
+
+# 9. LANÇAMENTOS DIÁRIOS
+
+Esta é uma das principais funcionalidades do sistema.
+
+Criar uma área para registrar as movimentações diárias de cada cliente.
+
+O funcionamento deverá ser simples:
+
+1. Selecionar o cliente.
+2. Selecionar a data.
+3. Selecionar o produto.
+4. Informar a quantidade.
+5. O sistema consulta automaticamente o preço cadastrado para aquele cliente.
+6. Calcula o valor total.
+7. Salva o lançamento.
+
+Exemplo:
+
+Cliente: Cliente 01.
+
+Data: 05/12/2026.
+
+| Produto        | Quantidade | Unitário |    Total |
+| -------------- | ---------: | -------: | -------: |
+| Pamonha quente |         20 |  R$ 3,00 | R$ 60,00 |
+| Bolo assado    |          2 | R$ 15,00 | R$ 30,00 |
+
+Total do dia: R$ 90,00.
+
+O sistema deverá permitir adicionar vários produtos no mesmo dia.
+
+Também deverá permitir adicionar somente um produto.
+
+O usuário poderá realizar quantos lançamentos forem necessários no mesmo dia.
+
+Cada lançamento deverá possuir:
+
+- Identificação do cliente.
+- Data da movimentação.
+- Produto.
+- Quantidade.
+- Preço unitário aplicado.
+- Valor total.
+- Tipo de movimentação.
+- Observação opcional.
+
+A data deverá ser preenchida automaticamente com a data atual, mas poderá ser alterada manualmente.
+
+Permitir editar ou excluir lançamentos, mediante confirmação.
+
+## 9.1. Preços históricos
+
+REGRA OBRIGATÓRIA:
+
+Quando um lançamento for realizado, o sistema deverá salvar uma cópia do preço unitário utilizado naquele momento.
+
+Se o administrador alterar o preço do produto na tabela do cliente futuramente, os lançamentos anteriores não poderão ser modificados.
+
+Exemplo:
+
+Em dezembro, uma pamonha custa R$ 3,00.
+
+Em janeiro, o preço é alterado para R$ 3,50.
+
+Os lançamentos de dezembro deverão continuar utilizando R$ 3,00.
+
+Nunca recalcular lançamentos históricos com base nos preços atuais.
+
+# 10. SISTEMA DE TROCAS
+
+O sistema deverá possuir uma funcionalidade específica para registrar trocas.
+
+As trocas representam produtos que deverão ser descontados do valor total a receber.
+
+Exemplo:
+
+O cliente recebeu 20 pamonhas quentes.
+
+Posteriormente, foram devolvidas 3 pamonhas como troca.
+
+O sistema deverá registrar:
+
+- Produto: Pamonha quente.
+- Quantidade: 3.
+- Valor unitário: R$ 3,00.
+- Valor descontado: R$ 9,00.
+- Data da troca.
+- Observação opcional.
+
+O valor da troca deverá ser calculado automaticamente utilizando o preço unitário do produto aplicado ao cliente.
+
+A troca deverá ser subtraída do total financeiro.
+
+IMPORTANTE:
+
+Não contabilizar trocas como vendas positivas.
+
+Não somar a quantidade de trocas à quantidade de produtos vendidos.
+
+Manter as vendas e as trocas em categorias separadas.
+
+No histórico, identificar visualmente as trocas com um sinal negativo e uma identificação clara.
+
+Exemplo:
+
+Venda: + R$ 60,00.
+
+Troca: - R$ 9,00.
+
+Resultado: R$ 51,00.
+
+# 11. FECHAMENTO MENSAL
+
+Criar uma área específica para realizar o fechamento mensal de cada cliente.
+
+O administrador deverá selecionar:
+
+- Cliente.
+- Mês.
+- Ano.
+
+O sistema deverá buscar automaticamente todos os lançamentos daquele cliente dentro do período selecionado.
+
+A tela deverá apresentar um demonstrativo completo.
+
+## 11.1. Consolidação das vendas
+
+Agrupar os produtos e calcular:
+
+- Nome do produto.
+- Quantidade total vendida.
+- Preço unitário aplicado.
+- Valor total vendido.
+
+Exemplo:
+
+| Produto        | Quantidade | Unitário |     Total |
+| -------------- | ---------: | -------: | --------: |
+| Pamonha quente |        100 |  R$ 3,00 | R$ 300,00 |
+| Pamonha fria   |         50 |  R$ 2,50 | R$ 125,00 |
+| Bolo assado    |         10 | R$ 15,00 | R$ 150,00 |
+| Pedaço de bolo |         20 |  R$ 5,00 | R$ 100,00 |
+
+Total bruto: R$ 675,00.
+
+Os valores acima são exemplos.
+
+## 11.2. Consolidação das trocas
+
+Criar uma seção separada com todas as trocas realizadas no mês.
+
+Exemplo:
+
+| Produto        | Quantidade trocada | Unitário | Desconto |
+| -------------- | -----------------: | -------: | -------: |
+| Pamonha quente |                  5 |  R$ 3,00 | R$ 15,00 |
+| Bolo assado    |                  1 | R$ 15,00 | R$ 15,00 |
+
+Total de trocas: R$ 30,00.
+
+## 11.3. Adições manuais no fechamento
+
+Esta funcionalidade é obrigatória.
+
+No momento de fechar o mês, deverá existir uma opção chamada:
+
+**Adicionar produtos ao fechamento.**
+
+Essa opção permitirá registrar quantidades adicionais que não foram inseridas nos lançamentos diários.
+
+Exemplo:
+
+O administrador percebeu que precisa adicionar mais 10 pamonhas frias ao fechamento.
+
+Ele poderá selecionar:
+
+- Produto: Pamonha fria.
+- Quantidade: 10.
+- Descrição: Adição referente ao mês.
+- Valor unitário: R$ 2,50.
+
+O sistema calculará:
+
+10 × R$ 2,50 = R$ 25,00.
+
+Esse valor deverá ser SOMADO ao fechamento.
+
+As adições deverão aparecer separadamente dos lançamentos diários.
+
+O administrador também poderá adicionar produtos ou quantidades extras de maneira manual, selecionando o produto e informando a descrição e a quantidade.
+
+Se for necessário um ajuste financeiro sem produto cadastrado, permitir uma adição ou ajuste manual com descrição obrigatória e valor informado, registrando claramente que se trata de um ajuste financeiro.
+
+Não misturar essas adições com as trocas.
+
+## 11.4. Resumo financeiro final
+
+O sistema deverá calcular automaticamente:
+
+VALOR BRUTO DAS VENDAS
+
+- ADIÇÕES DO FECHAMENTO
+
+* TOTAL DAS TROCAS
+  \= VALOR LÍQUIDO FINAL.
+
+Exemplo:
+
+Vendas: R$ 675,00.
+
+Adições: R$ 25,00.
+
+Trocas: R$ 30,00.
+
+**TOTAL FINAL: R$ 670,00.**
+
+O cálculo deverá ser realizado automaticamente.
+
+Não permitir que o administrador precise fazer contas manualmente.
+
+Os valores deverão ser atualizados em tempo real conforme forem adicionadas ou removidas movimentações.
+
+# 12. DEMONSTRATIVO DETALHADO DO FECHAMENTO
+
+Antes de concluir o fechamento, apresentar uma tela de conferência.
+
+Essa tela deverá mostrar:
+
+1. Nome do cliente.
+2. Mês e ano de referência.
+3. Quantidade total de cada produto vendido.
+4. Valor unitário de cada produto.
+5. Valor total de cada produto.
+6. Total bruto das vendas.
+7. Relação de todas as trocas.
+8. Quantidade de cada produto devolvido.
+9. Valor unitário de cada troca.
+10. Total descontado pelas trocas.
+11. Relação das adições manuais.
+12. Descrição das adições.
+13. Quantidades adicionadas.
+14. Valores das adições.
+15. Valor bruto.
+16. Valor das adições.
+17. Valor descontado.
+18. Valor líquido final.
+
+Também apresentar um resumo por data, permitindo conferir tudo o que aconteceu durante o mês.
+
+O administrador deverá conseguir conferir as informações antes de confirmar o fechamento.
+
+# 13. FINALIZAÇÃO E BLOQUEIO DO FECHAMENTO
+
+Ao confirmar o fechamento:
+
+- Salvar o fechamento no Firebase.
+- Registrar o cliente.
+- Registrar o mês e o ano.
+- Salvar todos os valores consolidados.
+- Salvar os detalhes das vendas.
+- Salvar os detalhes das trocas.
+- Salvar as adições.
+- Registrar a data e hora do fechamento.
+- Registrar o usuário responsável.
+
+Após fechado, o período deverá ficar identificado como FINALIZADO.
+
+Evitar alterações acidentais em períodos já fechados.
+
+Caso seja necessário corrigir um fechamento, permitir que o administrador autorizado reabra o período, com confirmação e registro da ação no histórico.
+
+Nunca apagar um fechamento anterior silenciosamente.
+
+Um fechamento finalizado deverá preservar os valores e os preços históricos utilizados na sua composição.
+
+# 14. GERAÇÃO DE PDF
+
+Esta é uma das funcionalidades mais importantes.
+
+Criar um botão:
+
+**GERAR PDF DO FECHAMENTO**
+
+O sistema deverá gerar automaticamente um documento PDF profissional, organizado e pronto para impressão ou compartilhamento pelo WhatsApp.
+
+O documento deverá conter a logo original:
+
+[https://i.postimg.cc/C1dXrjWq/LOGO-1.png](https://i.postimg.cc/C1dXrjWq/LOGO-1.png)
+
+## Estrutura do PDF
+
+### Cabeçalho
+
+- Logo da empresa.
+- Nome da empresa.
+- Título: FECHAMENTO MENSAL.
+- Nome do cliente.
+- Mês e ano.
+- Data de geração do documento.
+
+### 1. Resumo das vendas
+
+Tabela contendo:
+
+| Produto | Quantidade | Valor unitário | Valor total |
+| ------- | ---------: | -------------: | ----------: |
+
+Apresentar todos os produtos vendidos no período.
+
+### 2. Movimentações diárias
+
+Apresentar todas as vendas organizadas cronologicamente.
+
+Cada registro deverá conter:
+
+- Data.
+- Produto.
+- Quantidade.
+- Valor unitário.
+- Valor total.
+
+### 3. Trocas e descontos
+
+Criar uma seção separada.
+
+Apresentar:
+
+- Data da troca.
+- Produto.
+- Quantidade devolvida.
+- Valor unitário.
+- Valor descontado.
+
+Destacar o total de trocas em formato negativo.
+
+### 4. Adições ao fechamento
+
+Apresentar:
+
+- Produto ou descrição.
+- Quantidade adicionada.
+- Valor unitário.
+- Valor total adicionado.
+
+### 5. Resumo financeiro
+
+Apresentar de forma bastante clara:
+
+- Total bruto das vendas.
+- Total das adições.
+- Total de trocas.
+- Quantidade total de produtos vendidos.
+- Quantidade total de produtos trocados.
+- Valor total descontado.
+- VALOR LÍQUIDO FINAL.
+
+O valor final deverá ter bastante destaque visual.
+
+### Rodapé
+
+- Nome da empresa.
+- Identificação do sistema: Fechamento Padronharia.
+- Data de emissão.
+- Numeração ou identificação única do fechamento.
+
+## Requisitos do PDF
+
+- Layout profissional.
+- Logo preservada.
+- Valores em reais (R$).
+- Formatação brasileira.
+- Tabelas bem organizadas.
+- Paginação automática.
+- Cabeçalhos de tabela repetidos em novas páginas.
+- Evitar cortes de linhas e textos.
+- Não permitir que o conteúdo ultrapasse as margens.
+- Funcionar corretamente em celular e computador.
+
+O PDF deverá ser gerado com os dados reais armazenados no Firebase, nunca com informações fictícias.
+
+Permitir visualizar, baixar e compartilhar o arquivo.
+
+# 15. HISTÓRICO DE FECHAMENTOS
+
+Criar uma seção para consultar os fechamentos anteriores.
+
+Cada registro deverá apresentar:
+
+- Nome do cliente.
+- Mês e ano.
+- Valor bruto.
+- Total de trocas.
+- Total de adições.
+- Valor líquido.
+- Data de fechamento.
+- Status.
+
+Permitir:
+
+- Pesquisar por cliente.
+- Filtrar por mês.
+- Filtrar por ano.
+- Visualizar fechamento.
+- Baixar PDF novamente.
+- Consultar detalhes.
+
+Os dados dos meses anteriores deverão permanecer armazenados permanentemente até que o administrador solicite sua exclusão.
+
+# 16. ESTRUTURA DO FIRESTORE
+
+Organize o banco de dados de forma estruturada, segura e escalável.
+
+Sugestão de coleções:
+
+**users**
+
+- Dados dos usuários.
+- Identificação.
+- Permissões.
+
+**clients**
+
+- Dados cadastrais.
+- Status.
+- Informações de contato.
+
+**products**
+
+- Cadastro geral dos produtos.
+- Descrição.
+- Unidade.
+- Status.
+
+**clientPrices**
+
+- Identificação do cliente.
+- Identificação do produto.
+- Valor unitário.
+- Data da última alteração.
+
+**transactions**
+
+- Cliente.
+- Data.
+- Produto.
+- Quantidade.
+- Preço unitário histórico.
+- Valor total.
+- Tipo: venda ou troca.
+- Observação.
+
+**monthlyClosings**
+
+- Cliente.
+- Mês.
+- Ano.
+- Vendas consolidadas.
+- Trocas consolidadas.
+- Adições.
+- Valores totais.
+- Valor líquido.
+- Status.
+- Data de fechamento.
+
+**closingAdjustments**
+
+- Identificação do fechamento.
+- Descrição.
+- Produto opcional.
+- Quantidade.
+- Preço unitário.
+- Valor total.
+- Tipo: adição ou ajuste.
+
+**auditLogs**
+
+- Usuário responsável.
+- Ação realizada.
+- Data e hora.
+- Registro afetado.
+
+Utilize identificadores únicos para todos os documentos.
+
+Os dados deverão ser vinculados corretamente aos seus respectivos clientes.
+
+Nunca utilize somente o nome do cliente como identificador.
+
+# 17. SEGURANÇA E PROTEÇÃO DOS DADOS
+
+A segurança deverá ser tratada como requisito obrigatório.
+
+Implementar:
+
+- Firebase Authentication.
+- Firestore Security Rules.
+- Controle de acesso por usuário.
+- Proteção das rotas.
+- Validação dos dados no servidor quando aplicável.
+- Validação de permissões antes de alterações.
+- Proteção contra acessos não autorizados.
+- Variáveis de ambiente.
+- Nenhuma credencial privada no front-end.
+- Registro de alterações importantes.
+
+As regras do Firestore deverão impedir que usuários não autenticados leiam ou alterem dados.
+
+Não confiar exclusivamente nas validações da interface.
+
+Não disponibilizar acesso público aos documentos dos clientes.
+
+A configuração deverá permitir que somente usuários autorizados acessem os dados do sistema.
+
+# 18. REGRAS MATEMÁTICAS E INTEGRIDADE FINANCEIRA
+
+Todos os cálculos deverão ser confiáveis.
+
+Utilize valores monetários com precisão de centavos, preferencialmente armazenando os valores em centavos inteiros para evitar erros de ponto flutuante.
+
+Exemplo:
+
+R$ 3,50 = 350 centavos.
+
+Fórmulas:
+
+**Venda individual:**
+
+Quantidade × Preço unitário.
+
+**Troca individual:**
+
+Quantidade trocada × Preço unitário histórico.
+
+**Total bruto:**
+
+Soma de todas as vendas.
+
+**Total de adições:**
+
+Soma das adições ao fechamento.
+
+**Total de trocas:**
+
+Soma dos valores das trocas.
+
+**Total líquido:**
+
+Total bruto + Adições - Trocas.
+
+Regras adicionais:
+
+- Não permitir quantidades negativas.
+- Não permitir preços negativos.
+- Não permitir lançamentos sem cliente.
+- Não permitir lançamentos sem produto, exceto ajustes financeiros devidamente identificados.
+- Não permitir que uma troca seja somada como venda.
+- Não duplicar lançamentos ao atualizar a página.
+- Garantir que os dados de clientes diferentes nunca sejam misturados.
+- Garantir consistência entre os valores apresentados na tela e no PDF.
+
+# 19. EXPERIÊNCIA DE UTILIZAÇÃO
+
+O sistema deverá ser simples o suficiente para que qualquer pessoa consiga utilizá-lo sem conhecimentos técnicos.
+
+Criar:
+
+- Mensagens de sucesso.
+- Alertas de erro.
+- Confirmações de exclusão.
+- Indicadores de carregamento.
+- Estados vazios com instruções.
+- Pesquisa rápida.
+- Filtros.
+- Ordenação por data.
+- Formatação de moeda brasileira.
+- Formatação de datas brasileiras.
+
+Utilizar o padrão:
+
+Data: DD/MM/AAAA.
+
+Moeda: R$ 0.000,00.
+
+Fuso horário: America/Sao_Paulo.
+
+A data atual deverá ser sugerida automaticamente nos lançamentos.
+
+# 20. TESTES OBRIGATÓRIOS
+
+Antes de considerar o sistema concluído, testar todas as funcionalidades.
+
+Criar dados fictícios somente em ambiente de teste.
+
+Realizar pelo menos estes testes:
+
+**TESTE 1 — Clientes diferentes**
+
+Cadastrar dois clientes com preços diferentes para o mesmo produto.
+
+Confirmar que os valores são aplicados corretamente em cada cliente.
+
+**TESTE 2 — Múltiplos produtos**
+
+Adicionar pamonhas quentes, pamonhas frias e bolos no mesmo dia.
+
+Confirmar que o cálculo total está correto.
+
+**TESTE 3 — Trocas**
+
+Registrar vendas e posteriormente adicionar trocas.
+
+Confirmar que as trocas são subtraídas e não somadas.
+
+**TESTE 4 — Adições manuais**
+
+Adicionar quantidades extras no fechamento.
+
+Confirmar que os valores são somados corretamente.
+
+**TESTE 5 — Fechamento mensal**
+
+Verificar se todas as vendas, trocas e adições são consolidadas corretamente.
+
+**TESTE 6 — Histórico**
+
+Alterar o preço de um produto e confirmar que os lançamentos anteriores permanecem com o preço original.
+
+**TESTE 7 — PDF**
+
+Gerar um PDF e conferir se todos os dados, cálculos, datas e valores estão corretos.
+
+**TESTE 8 — Separação dos clientes**
+
+Confirmar que nenhum lançamento ou fechamento aparece no cadastro de outro cliente.
+
+**TESTE 9 — Persistência**
+
+Atualizar a página, sair do sistema e entrar novamente.
+
+Confirmar que todos os dados continuam salvos.
+
+**TESTE 10 — Mobile**
+
+Testar a navegação, os formulários, os lançamentos e a geração de PDF em telas pequenas.
+
+# 21. ORDEM DE DESENVOLVIMENTO
+
+Desenvolva o projeto por etapas, mantendo o código organizado e funcional.
+
+ETAPA 1:
+
+- Estrutura do projeto.
+- Identidade visual.
+- Tela de login.
+- Configuração do novo Firebase.
+- Integração com a Vercel.
+
+ETAPA 2:
+
+- Dashboard.
+- Cadastro de clientes.
+- Cadastro de produtos.
+- Tabela de preços individual.
+
+ETAPA 3:
+
+- Lançamentos diários.
+- Sistema de vendas.
+- Sistema de trocas.
+- Histórico de movimentações.
+
+ETAPA 4:
+
+- Fechamento mensal.
+- Adições manuais.
+- Consolidação financeira.
+- Bloqueio e reabertura de fechamentos.
+
+ETAPA 5:
+
+- Geração de PDFs.
+- Histórico de fechamentos.
+- Compartilhamento e download.
+
+ETAPA 6:
+
+- Segurança.
+- Testes.
+- Otimização mobile.
+- Revisão de cálculos.
+- Preparação para produção na Vercel.
+
+Não substitua funcionalidades reais por botões decorativos ou dados estáticos.
+
+Não considere uma etapa concluída enquanto suas funcionalidades não estiverem funcionando.
+
+# 22. INSTRUÇÃO FINAL
+
+Desenvolva um sistema completo, profissional, confiável e pronto para utilização real.
+
+A prioridade absoluta é garantir:
+
+1. Cadastro individual de clientes.
+2. Preços diferentes por cliente.
+3. Registro diário de vendas.
+4. Registro separado de trocas.
+5. Adições manuais no fechamento.
+6. Cálculos financeiros automáticos e precisos.
+7. Fechamentos mensais individualizados.
+8. Geração de PDFs completos e profissionais.
+9. Armazenamento seguro no novo Firebase.
+10. Excelente experiência de uso em celulares.
+
+**Não invente informações, não utilize dados fictícios na versão de produção e não conecte o projeto a nenhum Firebase existente.**
+
+Comece apresentando a arquitetura do projeto e verificando os requisitos de configuração do novo Firebase. Em seguida, desenvolva a aplicação seguindo as etapas estabelecidas.
+
+Se alguma configuração externa depender de uma ação minha, explique exatamente o que preciso fazer e aguarde as credenciais ou permissões necessárias, sem simular que a integração já foi realizada.

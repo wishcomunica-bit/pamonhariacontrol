@@ -1,0 +1,6 @@
+{
+  "name": "Fechamento Padronharia",
+  "description": "Sistema de controle de vendas diárias, trocas, adições e fechamento financeiro mensal com geração de demonstrativo em PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

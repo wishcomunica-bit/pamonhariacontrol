@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated administrator profile stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "CompanySettings": {
+      "title": "CompanySettings",
+      "description": "Configurable business identity and system settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "currency": { "type": "string", "enum": ["BRL"] },
+        "timezone": { "type": "string", "enum": ["America/Sao_Paulo"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "companyName", "adminEmail", "currency", "timezone", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Customer record with contact details and active/inactive status.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "document": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phone", "document", "address", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product without mandatory global price; prices are configured per client.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "description", "unit", "status", "createdAt", "updatedAt"]
+    },
+    "ClientPrice": {
+      "title": "ClientPrice",
+      "description": "Individual product price (in integer cents) configured for a specific client.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitPriceCents": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "clientId", "productId", "unitPriceCents", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Daily sale or exchange movement storing an immutable historical unit price snapshot in cents.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productNameSnapshot": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unitSnapshot": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "year": { "type": "integer" },
+        "month": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "unitPriceCents": { "type": "integer" },
+        "totalCents": { "type": "integer" },
+        "type": { "type": "string", "enum": ["sale", "exchange"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "clientId",
+        "productId",
+        "productNameSnapshot",
+        "unitSnapshot",
+        "date",
+        "year",
+        "month",
+        "quantity",
+        "unitPriceCents",
+        "totalCents",
+        "type",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlyClosing": {
+      "title": "MonthlyClosing",
+      "description": "Consolidated monthly financial closing for a specific client, month, and year with historical snapshots.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "closingCode": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientNameSnapshot": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "month": { "type": "integer" },
+        "year": { "type": "integer" },
+        "status": { "type": "string", "enum": ["open", "finalized"] },
+        "grossSalesCents": { "type": "integer" },
+        "additionsCents": { "type": "integer" },
+        "exchangesCents": { "type": "integer" },
+        "netTotalCents": { "type": "integer" },
+        "totalSoldQuantity": { "type": "integer" },
+        "totalExchangedQuantity": { "type": "integer" },
+        "salesSummary": { "type": "array" },
+        "exchangesSummary": { "type": "array" },
+        "dailyTransactionsSnapshot": { "type": "array" },
+        "additionsSnapshot": { "type": "array" },
+        "finalizedAt": { "type": "string", "format": "date-time" },
+        "finalizedByUid": { "type": "string", "maxLength": 128 },
+        "finalizedByEmail": { "type": "string", "maxLength": 254 },
+        "reopenedCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "closingCode",
+        "clientId",
+        "clientNameSnapshot",
+        "month",
+        "year",
+        "status",
+        "grossSalesCents",
+        "additionsCents",
+        "exchangesCents",
+        "netTotalCents",
+        "totalSoldQuantity",
+        "totalExchangedQuantity",
+        "salesSummary",
+        "exchangesSummary",
+        "dailyTransactionsSnapshot",
+        "additionsSnapshot",
+        "finalizedByUid",
+        "finalizedByEmail",
+        "reopenedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClosingAdjustment": {
+      "title": "ClosingAdjustment",
+      "description": "Manual product addition or financial adjustment added to a client's monthly closing.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "closingId": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "month": { "type": "integer" },
+        "year": { "type": "integer" },
+        "type": { "type": "string", "enum": ["product_addition", "financial_adjustment"] },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "quantity": { "type": "integer" },
+        "unitPriceCents": { "type": "integer" },
+        "totalCents": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "closingId",
+        "clientId",
+        "month",
+        "year",
+        "type",
+        "productId",
+        "productName",
+        "description",
+        "quantity",
+        "unitPriceCents",
+        "totalCents",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable record of administrative actions (closing finalized, reopened, edits, deletions).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "entityType": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "actorUid", "actorEmail", "action", "entityType", "entityId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated administrator profiles (strictly owner/admin isolated)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CompanySettings" },
+      "description": "Configurable company name and system settings scoped per owner."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Client registry with PII fields isolated to owner/admin."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Master product catalog without mandatory global prices."
+    },
+    "/clientPrices/{priceId}": {
+      "schema": { "$ref": "#/entities/ClientPrice" },
+      "description": "Per-client unit prices stored in integer cents."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Daily sales and exchanges with immutable historical unit prices."
+    },
+    "/monthlyClosings/{closingId}": {
+      "schema": { "$ref": "#/entities/MonthlyClosing" },
+      "description": "Finalized and open monthly client closings with frozen historical snapshots."
+    },
+    "/closingAdjustments/{adjustmentId}": {
+      "schema": { "$ref": "#/entities/ClosingAdjustment" },
+      "description": "Manual product additions and financial adjustments tied to a monthly closing."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit trail for administrative operations."
+    }
+  }
+}
