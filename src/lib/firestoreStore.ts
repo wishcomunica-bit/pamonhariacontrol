@@ -101,6 +101,9 @@ export async function ensureAdminUserAndSettings(params: {
         id: snap.id,
         ownerId: String(data.ownerId ?? uid),
         companyName: String(data.companyName ?? DEFAULT_COMPANY_NAME),
+        cnpj: String(data.cnpj ?? ''),
+        address: String(data.address ?? ''),
+        pixKey: String(data.pixKey ?? ''),
         adminEmail: String(data.adminEmail ?? safeEmail),
         currency: 'BRL',
         timezone: 'America/Sao_Paulo',
@@ -112,6 +115,9 @@ export async function ensureAdminUserAndSettings(params: {
     await setDoc(settingsRef, {
       ownerId: uid,
       companyName: DEFAULT_COMPANY_NAME,
+      cnpj: '',
+      address: '',
+      pixKey: '',
       adminEmail: safeEmail,
       currency: DEFAULT_CURRENCY,
       timezone: DEFAULT_TIMEZONE,
@@ -123,6 +129,9 @@ export async function ensureAdminUserAndSettings(params: {
       id: uid,
       ownerId: uid,
       companyName: DEFAULT_COMPANY_NAME,
+      cnpj: '',
+      address: '',
+      pixKey: '',
       adminEmail: safeEmail,
       currency: 'BRL',
       timezone: 'America/Sao_Paulo',
@@ -136,10 +145,15 @@ export async function ensureAdminUserAndSettings(params: {
 
 export async function updateCompanySettingsDoc(
   uid: string,
-  companyName: string,
-  adminEmail: string,
+  data: {
+    companyName: string;
+    cnpj: string;
+    address: string;
+    pixKey: string;
+    adminEmail: string;
+  },
 ): Promise<void> {
-  const safeCompany = clampString(companyName, FIELD_LIMITS.companyNameMax);
+  const safeCompany = clampString(data.companyName, FIELD_LIMITS.companyNameMax);
   if (!safeCompany) {
     throw new Error('O nome da empresa não pode ficar em branco.');
   }
@@ -147,7 +161,10 @@ export async function updateCompanySettingsDoc(
   try {
     await updateDoc(ref, {
       companyName: safeCompany,
-      adminEmail: clampString(adminEmail, 254),
+      cnpj: clampString(data.cnpj, FIELD_LIMITS.cnpjMax),
+      address: clampString(data.address, FIELD_LIMITS.addressMax),
+      pixKey: clampString(data.pixKey, FIELD_LIMITS.pixKeyMax),
+      adminEmail: clampString(data.adminEmail, 254),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -218,6 +235,9 @@ export function subscribeOwnerCollections(
             id: snap.id,
             ownerId: String(d.ownerId ?? uid),
             companyName: String(d.companyName ?? DEFAULT_COMPANY_NAME),
+            cnpj: String(d.cnpj ?? ''),
+            address: String(d.address ?? ''),
+            pixKey: String(d.pixKey ?? ''),
             adminEmail: String(d.adminEmail ?? ''),
             currency: 'BRL',
             timezone: 'America/Sao_Paulo',

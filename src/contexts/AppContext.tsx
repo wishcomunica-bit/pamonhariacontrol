@@ -105,7 +105,12 @@ interface AppContextValue {
   refreshVerificationStatus: () => Promise<boolean>;
   logout: () => Promise<void>;
   // Settings
-  saveCompanyName: (companyName: string) => Promise<void>;
+  saveCompanySettings: (data: {
+    companyName: string;
+    cnpj: string;
+    address: string;
+    pixKey: string;
+  }) => Promise<void>;
   // Clients
   saveClient: (
     data: {
@@ -290,6 +295,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     id: sandboxMode ? 'sandbox_admin' : '',
     ownerId: sandboxMode ? 'sandbox_admin' : '',
     companyName: DEFAULT_COMPANY_NAME,
+    cnpj: '',
+    address: '',
+    pixKey: '',
     adminEmail: sandboxMode ? 'admin@padronharia.local' : '',
     currency: 'BRL',
     timezone: 'America/Sao_Paulo',
@@ -531,21 +539,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Settings
-  const saveCompanyName = useCallback(
-    async (companyName: string) => {
+  const saveCompanySettings = useCallback(
+    async (data: {
+      companyName: string;
+      cnpj: string;
+      address: string;
+      pixKey: string;
+    }) => {
       if (!user) throw new Error('Sessão expirada.');
-      const trimmed = companyName.trim();
-      if (!trimmed) throw new Error('Informe o nome da empresa.');
+      const companyName = data.companyName.trim();
+      const cnpj = data.cnpj.trim();
+      const address = data.address.trim();
+      const pixKey = data.pixKey.trim();
+      if (!companyName) throw new Error('Informe o nome da empresa.');
 
       if (sandboxMode) {
-        setSettings((prev) => ({ ...prev, companyName: trimmed, updatedAt: Date.now() }));
-        appendSandboxAudit('UPDATE_SETTINGS', 'settings', user.uid, `Nome da empresa alterado para "${trimmed}".`);
-        notify('success', 'Nome da empresa atualizado.');
+        setSettings((prev) => ({
+          ...prev,
+          companyName,
+          cnpj,
+          address,
+          pixKey,
+          updatedAt: Date.now(),
+        }));
+        appendSandboxAudit(
+          'UPDATE_SETTINGS',
+          'settings',
+          user.uid,
+          `Dados da empresa "${companyName}" atualizados.`,
+        );
+        notify('success', 'Informações da empresa salvas com sucesso.');
         return;
       }
-      await updateCompanySettingsDoc(user.uid, trimmed, user.email);
-      await logAction('UPDATE_SETTINGS', 'settings', user.uid, `Nome da empresa alterado para "${trimmed}".`);
-      notify('success', 'Configurações da empresa salvas.');
+      await updateCompanySettingsDoc(user.uid, {
+        companyName,
+        cnpj,
+        address,
+        pixKey,
+        adminEmail: user.email,
+      });
+      await logAction(
+        'UPDATE_SETTINGS',
+        'settings',
+        user.uid,
+        `Dados da empresa "${companyName}" atualizados.`,
+      );
+      notify('success', 'Informações da empresa salvas com sucesso.');
     },
     [appendSandboxAudit, logAction, notify, sandboxMode, user],
   );
@@ -1327,7 +1366,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     resendVerificationEmail,
     refreshVerificationStatus,
     logout,
-    saveCompanyName,
+    saveCompanySettings,
     saveClient,
     saveProduct,
     saveClientPrice,

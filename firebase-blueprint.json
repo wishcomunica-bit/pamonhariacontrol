@@ -16,18 +16,21 @@
     },
     "CompanySettings": {
       "title": "CompanySettings",
-      "description": "Configurable business identity and system settings.",
+      "description": "Configurable business identity, payment PIX key, and system settings.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "companyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cnpj": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 240 },
+        "pixKey": { "type": "string", "maxLength": 160 },
         "adminEmail": { "type": "string", "format": "email", "maxLength": 254 },
         "currency": { "type": "string", "enum": ["BRL"] },
         "timezone": { "type": "string", "enum": ["America/Sao_Paulo"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["ownerId", "companyName", "adminEmail", "currency", "timezone", "createdAt", "updatedAt"]
+      "required": ["ownerId", "companyName", "cnpj", "address", "pixKey", "adminEmail", "currency", "timezone", "createdAt", "updatedAt"]
     },
     "Client": {
       "title": "Client",

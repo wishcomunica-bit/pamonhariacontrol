@@ -107,10 +107,13 @@ service cloud.firestore {
     }
 
     function isValidCompanySettings(data) {
-      return data.keys().hasAll(['ownerId', 'companyName', 'adminEmail', 'currency', 'timezone', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'companyName', 'adminEmail', 'currency', 'timezone', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['ownerId', 'companyName', 'cnpj', 'address', 'pixKey', 'adminEmail', 'currency', 'timezone', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'companyName', 'cnpj', 'address', 'pixKey', 'adminEmail', 'currency', 'timezone', 'createdAt', 'updatedAt']) &&
         isValidOwnerField(data.ownerId) &&
         isValidString(data.companyName, 1, 120) &&
+        isValidString(data.cnpj, 0, 32) &&
+        isValidString(data.address, 0, 240) &&
+        isValidString(data.pixKey, 0, 160) &&
         isValidString(data.adminEmail, 3, 254) &&
         data.currency == 'BRL' &&
         data.timezone == 'America/Sao_Paulo' &&
@@ -435,7 +438,7 @@ service cloud.firestore {
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'adminEmail', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'cnpj', 'address', 'pixKey', 'adminEmail', 'updatedAt']);
       allow delete: if false;
     }
 

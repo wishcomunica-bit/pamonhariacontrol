@@ -48,6 +48,9 @@ export function HistoryView({ onOpenClosing }: HistoryViewProps) {
     try {
       const { doc, filename } = await generateClosingPdf({
         companyName: settings.companyName,
+        companyCnpj: settings.cnpj,
+        companyAddress: settings.address,
+        companyPixKey: settings.pixKey,
         closing,
       });
       doc.save(filename);

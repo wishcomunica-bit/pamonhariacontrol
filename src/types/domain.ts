@@ -21,6 +21,8 @@ export const MONTH_NAMES_PT = [
 
 export const FIELD_LIMITS = {
   companyNameMax: 120,
+  cnpjMax: 32,
+  pixKeyMax: 160,
   clientNameMax: 140,
   phoneMax: 32,
   documentMax: 32,
@@ -52,6 +54,9 @@ export interface CompanySettings {
   id: string;
   ownerId: string;
   companyName: string;
+  cnpj: string;
+  address: string;
+  pixKey: string;
   adminEmail: string;
   currency: 'BRL';
   timezone: 'America/Sao_Paulo';

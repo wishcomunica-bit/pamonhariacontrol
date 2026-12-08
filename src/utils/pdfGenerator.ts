@@ -73,6 +73,9 @@ async function loadLogoPreservingAspect(): Promise<LoadedLogo | null> {
 
 export interface GenerateClosingPdfParams {
   companyName: string;
+  companyCnpj?: string;
+  companyAddress?: string;
+  companyPixKey?: string;
   closing: MonthlyClosing;
 }
 
@@ -84,13 +87,16 @@ export interface GeneratedPdfResult {
 
 /**
  * Generates a clean, simplified PDF statement focused on quick reading
- * and sharing with the client.
+ * and sharing with the client, including configured company details and PIX key.
  */
 export async function generateClosingPdf(
   params: GenerateClosingPdfParams,
 ): Promise<GeneratedPdfResult> {
   const { closing } = params;
   const companyName = params.companyName.trim() || DEFAULT_COMPANY_NAME;
+  const companyCnpj = (params.companyCnpj ?? '').trim();
+  const companyAddress = (params.companyAddress ?? '').trim();
+  const companyPixKey = (params.companyPixKey ?? '').trim();
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -118,78 +124,116 @@ export async function generateClosingPdf(
   const borderGray: [number, number, number] = [224, 232, 227];
 
   // =========================================================================
-  // CABEÇALHO SIMPLIFICADO
+  // CABEÇALHO SIMPLIFICADO (com dados da empresa configurados)
   // =========================================================================
+  const logo = await loadLogoPreservingAspect();
+  const logoMaxW = 24;
+  const logoMaxH = 18;
+  let drawW = 15;
+  let drawH = 15;
+  if (logo) {
+    const ratio = logo.width / logo.height;
+    drawW = logoMaxW;
+    drawH = drawW / ratio;
+    if (drawH > logoMaxH) {
+      drawH = logoMaxH;
+      drawW = drawH * ratio;
+    }
+  }
+  const textStartX = marginX + 5 + drawW + 5;
+  const leftMaxWidth = Math.max(76, pageWidth - marginX - 5 - 40 - textStartX);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  const addressLines = companyAddress
+    ? (doc.splitTextToSize(companyAddress, leftMaxWidth) as string[]).slice(0, 2)
+    : [];
+
   const headerTop = 14;
-  const headerHeight = 27;
+  let extraLinesMm = 0;
+  if (companyCnpj) extraLinesMm += 4.2;
+  if (addressLines.length > 0) extraLinesMm += addressLines.length * 3.8 + 0.6;
+  const headerHeight = 27 + extraLinesMm;
+
   doc.setFillColor(...brandSoftBg);
   doc.roundedRect(marginX, headerTop, contentWidth, headerHeight, 2.5, 2.5, 'F');
   doc.setDrawColor(...borderGray);
   doc.setLineWidth(0.25);
   doc.roundedRect(marginX, headerTop, contentWidth, headerHeight, 2.5, 2.5, 'S');
 
-  const logo = await loadLogoPreservingAspect();
-  let textStartX = marginX + 5;
   if (logo) {
-    const maxW = 24;
-    const maxH = 18;
-    const ratio = logo.width / logo.height;
-    let drawW = maxW;
-    let drawH = drawW / ratio;
-    if (drawH > maxH) {
-      drawH = maxH;
-      drawW = drawH * ratio;
-    }
     const logoY = headerTop + (headerHeight - drawH) / 2;
     try {
       doc.addImage(logo.dataUrl, logo.format, marginX + 5, logoY, drawW, drawH, undefined, 'FAST');
-      textStartX = marginX + 5 + drawW + 5;
     } catch {
-      textStartX = marginX + 5;
+      // Fallback handled cleanly below if needed
     }
   } else {
+    const badgeY = headerTop + (headerHeight - 15) / 2;
     doc.setFillColor(...brandDark);
-    doc.roundedRect(marginX + 5, headerTop + 6, 15, 15, 2.5, 2.5, 'F');
+    doc.roundedRect(marginX + 5, badgeY, 15, 15, 2.5, 2.5, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(255, 255, 255);
-    doc.text('SR', marginX + 12.5, headerTop + 15, { align: 'center' });
-    textStartX = marginX + 24;
+    doc.text('SR', marginX + 12.5, badgeY + 9, { align: 'center' });
   }
 
+  let leftY = headerTop + 8;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(...brandDark);
-  doc.text(companyName, textStartX, headerTop + 8.5, { maxWidth: 94 });
+  doc.text(companyName, textStartX, leftY, { maxWidth: leftMaxWidth });
+  leftY += 4.6;
 
+  if (companyCnpj) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...mutedText);
+    doc.text(`CNPJ: ${companyCnpj}`, textStartX, leftY, { maxWidth: leftMaxWidth });
+    leftY += 4.0;
+  }
+
+  if (addressLines.length > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.1);
+    doc.setTextColor(...mutedText);
+    for (const line of addressLines) {
+      doc.text(line, textStartX, leftY);
+      leftY += 3.8;
+    }
+    leftY += 0.6;
+  }
+
+  leftY += 1.6;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9.4);
   doc.setTextColor(...slateText);
-  doc.text(`Cliente: ${closing.clientNameSnapshot}`, textStartX, headerTop + 15.2, {
-    maxWidth: 96,
+  doc.text(`Cliente: ${closing.clientNameSnapshot}`, textStartX, leftY, {
+    maxWidth: leftMaxWidth,
   });
+  leftY += 5.2;
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.8);
+  doc.setFontSize(8.6);
   doc.setTextColor(...mutedText);
-  doc.text(`Período: ${periodLabel}`, textStartX, headerTop + 21.2, { maxWidth: 100 });
+  doc.text(`Período: ${periodLabel}`, textStartX, leftY, { maxWidth: leftMaxWidth + 8 });
 
   // Right metadata
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...brandDark);
-  doc.text('FECHAMENTO', pageWidth - marginX - 5, headerTop + 9, { align: 'right' });
+  doc.text('FECHAMENTO', pageWidth - marginX - 5, headerTop + 8.5, { align: 'right' });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.4);
   doc.setTextColor(...mutedText);
-  doc.text(`Emissão: ${issuedDateStr}`, pageWidth - marginX - 5, headerTop + 15.2, {
+  doc.text(`Emissão: ${issuedDateStr}`, pageWidth - marginX - 5, headerTop + 14.5, {
     align: 'right',
   });
   doc.text(
     closing.status === 'finalized' ? 'Finalizado' : 'Em conferência',
     pageWidth - marginX - 5,
-    headerTop + 21.2,
+    headerTop + 20.2,
     { align: 'right' },
   );
 
@@ -469,10 +513,55 @@ export async function generateClosingPdf(
     align: 'right',
   });
 
+  cursorY += 20;
+
+  // =========================================================================
+  // CHAVE PIX PARA PAGAMENTO (somente se cadastrada)
+  // =========================================================================
+  if (companyPixKey) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.2);
+    const pixLines = (doc.splitTextToSize(`Chave PIX: ${companyPixKey}`, contentWidth - 12) as string[]).slice(0, 2);
+    const pixBoxHeight = 14 + pixLines.length * 4.6;
+    ensureSpace(pixBoxHeight + 6);
+
+    doc.setFillColor(...brandSoftBg);
+    doc.roundedRect(marginX, cursorY, contentWidth, pixBoxHeight, 2.5, 2.5, 'F');
+    doc.setDrawColor(...brandMid);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(marginX, cursorY, contentWidth, pixBoxHeight, 2.5, 2.5, 'S');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...brandDark);
+    doc.text('PAGAMENTO VIA PIX', marginX + 6, cursorY + 6.2);
+
+    let pixY = cursorY + 11.4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.2);
+    doc.setTextColor(...slateText);
+    for (const line of pixLines) {
+      doc.text(line, marginX + 6, pixY);
+      pixY += 4.6;
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...mutedText);
+    const holderText = companyCnpj ? `${companyName} · CNPJ: ${companyCnpj}` : companyName;
+    doc.text(`Favorecido: ${holderText}`, marginX + 6, cursorY + pixBoxHeight - 2.6, {
+      maxWidth: contentWidth - 12,
+    });
+  }
+
   // =========================================================================
   // RODAPÉ MINIMALISTA
   // =========================================================================
   const totalPages = doc.getNumberOfPages();
+  const footerLeft = companyCnpj
+    ? `${companyName} · CNPJ ${companyCnpj} · ${periodLabel}`
+    : `${companyName} · ${periodLabel}`;
+
   for (let page = 1; page <= totalPages; page++) {
     doc.setPage(page);
     doc.setDrawColor(...borderGray);
@@ -482,7 +571,7 @@ export async function generateClosingPdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(...mutedText);
-    doc.text(`${companyName} · ${periodLabel}`, marginX, pageHeight - 9.5);
+    doc.text(footerLeft, marginX, pageHeight - 9.5, { maxWidth: contentWidth - 26 });
     doc.text(`Página ${page}/${totalPages}`, pageWidth - marginX, pageHeight - 9.5, {
       align: 'right',
     });

@@ -437,6 +437,9 @@ export function MonthlyClosingView({
     try {
       const { doc, blob, filename } = await generateClosingPdf({
         companyName: settings.companyName,
+        companyCnpj: settings.cnpj,
+        companyAddress: settings.address,
+        companyPixKey: settings.pixKey,
         closing: activeClosingView,
       });
 
