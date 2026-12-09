@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppProvider, useApp } from './contexts/AppContext';
-import { ClientsSubTab, NavSection } from './types/domain';
+import { ClientsSubTab, NavSection, TOP_HEADER_LOGO_URL } from './types/domain';
 import { BrandLogo } from './components/BrandLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
@@ -122,17 +122,19 @@ function AppShell() {
     return <LoginView />;
   }
 
-  const currentNavItem = NAV_ITEMS.find((i) => i.id === section) ?? NAV_ITEMS[0];
-
   return (
     <div className="min-h-screen bg-[#F6F8F7] text-[#0F1F17] flex">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/80 z-30">
-        <div className="min-h-[68px] px-4 py-3 flex items-center gap-2.5 border-b border-slate-100">
-          <BrandLogo size="sm" />
-          <span className="text-[13.5px] leading-tight font-bold tracking-tight text-slate-900 line-clamp-2">
-            {settings.companyName}
-          </span>
+        <div className="min-h-[76px] px-3 py-3.5 flex items-center justify-center border-b border-slate-100">
+          <button
+            type="button"
+            onClick={() => handleNavigate('dashboard')}
+            aria-label="Ir para o início"
+            className="flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 rounded-lg"
+          >
+            <BrandLogo src={TOP_HEADER_LOGO_URL} size="wide" alt={settings.companyName} />
+          </button>
         </div>
 
         <nav aria-label="Navegação principal" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
@@ -182,17 +184,17 @@ function AppShell() {
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
-        {/* Mobile Top Bar (56px compact sticky header) */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-white/95 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-3">
+        {/* Mobile Top Bar (64px sticky header with prominent centered logo) */}
+        <header className="lg:hidden sticky top-0 z-30 h-16 px-3 bg-white/95 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2">
+          <div className="w-11 shrink-0" aria-hidden="true" />
+
           <button
             type="button"
             onClick={() => handleNavigate('dashboard')}
-            className="flex items-center gap-2.5 min-w-0"
+            aria-label="Ir para o início"
+            className="flex items-center justify-center min-w-0 flex-1"
           >
-            <BrandLogo size="xs" />
-            <span className="text-sm font-bold text-slate-900 truncate">
-              {section === 'dashboard' ? settings.companyName : currentNavItem.label}
-            </span>
+            <BrandLogo src={TOP_HEADER_LOGO_URL} size="wideSm" alt={settings.companyName} />
           </button>
 
           <button
@@ -316,9 +318,9 @@ function AppShell() {
           >
             <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mb-4" />
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <BrandLogo className="h-8 w-auto" />
-                <span className="text-sm font-bold text-slate-900">{settings.companyName}</span>
+              <div className="w-10 shrink-0" aria-hidden="true" />
+              <div className="flex-1 flex items-center justify-center">
+                <BrandLogo src={TOP_HEADER_LOGO_URL} size="wideSm" alt={settings.companyName} />
               </div>
               <button
                 type="button"

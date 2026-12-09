@@ -1,6 +1,7 @@
-export const PADRONHARIA_LOGO_URL = 'https://i.postimg.cc/C1dXrjWq/LOGO-1.png';
+export const PADRONHARIA_LOGO_URL = 'https://i.postimg.cc/fW3jnX1b/LOGO-12.png';
+export const TOP_HEADER_LOGO_URL = 'https://i.postimg.cc/9Q2nQJhC/LOGO-123.png';
 
-export const DEFAULT_COMPANY_NAME = 'Fechamento Padronharia';
+export const DEFAULT_COMPANY_NAME = 'PamonhariaControl';
 export const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
 export const DEFAULT_CURRENCY = 'BRL';
 

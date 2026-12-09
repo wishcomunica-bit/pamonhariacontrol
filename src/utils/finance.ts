@@ -586,6 +586,142 @@ export function computeDashboardMetrics(params: {
   };
 }
 
+export interface DashboardClientBreakdownItem {
+  clientId: string;
+  clientName: string;
+  status: Client['status'];
+  accumulatedNetCents: number;
+  monthNetCents: number;
+  monthSalesCents: number;
+  monthExchangesCents: number;
+  transactionCount: number;
+}
+
+export interface DashboardStoreBreakdown {
+  accumulatedSalesCents: number;
+  monthSalesCents: number;
+  monthSoldQuantity: number;
+  monthLeftoverQuantity: number;
+  totalEntriesCount: number;
+}
+
+export interface DashboardBreakdown {
+  clients: DashboardClientBreakdownItem[];
+  store: DashboardStoreBreakdown;
+}
+
+/**
+ * Computes individual accumulated and current-month summaries for each client
+ * and for the physical store (Loja Física), keeping each entity strictly isolated.
+ */
+export function computeDashboardBreakdown(params: {
+  clients: Client[];
+  transactions: Transaction[];
+  adjustments: ClosingAdjustment[];
+  storeDailyEntries: StoreDailyEntry[];
+  month: number;
+  year: number;
+}): DashboardBreakdown {
+  const { clients, transactions, adjustments, storeDailyEntries, month, year } = params;
+
+  const clientTotals = new Map<
+    string,
+    {
+      allSales: number;
+      allExchanges: number;
+      allAdditions: number;
+      monthSales: number;
+      monthExchanges: number;
+      monthAdditions: number;
+      txCount: number;
+    }
+  >();
+
+  for (const client of clients) {
+    clientTotals.set(client.id, {
+      allSales: 0,
+      allExchanges: 0,
+      allAdditions: 0,
+      monthSales: 0,
+      monthExchanges: 0,
+      monthAdditions: 0,
+      txCount: 0,
+    });
+  }
+
+  for (const tx of transactions) {
+    const bucket = clientTotals.get(tx.clientId);
+    if (!bucket) continue;
+    bucket.txCount += 1;
+    if (tx.type === 'sale') {
+      bucket.allSales += tx.totalCents;
+      if (tx.year === year && tx.month === month) {
+        bucket.monthSales += tx.totalCents;
+      }
+    } else {
+      bucket.allExchanges += tx.totalCents;
+      if (tx.year === year && tx.month === month) {
+        bucket.monthExchanges += tx.totalCents;
+      }
+    }
+  }
+
+  for (const adj of adjustments) {
+    const bucket = clientTotals.get(adj.clientId);
+    if (!bucket) continue;
+    bucket.allAdditions += adj.totalCents;
+    if (adj.year === year && adj.month === month) {
+      bucket.monthAdditions += adj.totalCents;
+    }
+  }
+
+  const clientItems: DashboardClientBreakdownItem[] = clients
+    .map((client) => {
+      const b = clientTotals.get(client.id)!;
+      return {
+        clientId: client.id,
+        clientName: client.name,
+        status: client.status,
+        accumulatedNetCents: b.allSales + b.allAdditions - b.allExchanges,
+        monthNetCents: b.monthSales + b.monthAdditions - b.monthExchanges,
+        monthSalesCents: b.monthSales,
+        monthExchangesCents: b.monthExchanges,
+        transactionCount: b.txCount,
+      };
+    })
+    .sort((a, b) => {
+      if (b.accumulatedNetCents !== a.accumulatedNetCents) {
+        return b.accumulatedNetCents - a.accumulatedNetCents;
+      }
+      return a.clientName.localeCompare(b.clientName, 'pt-BR');
+    });
+
+  let storeAccumulatedSalesCents = 0;
+  let storeMonthSalesCents = 0;
+  let storeMonthSoldQuantity = 0;
+  let storeMonthLeftoverQuantity = 0;
+
+  for (const entry of storeDailyEntries) {
+    storeAccumulatedSalesCents += entry.totalSalesCents;
+    if (entry.year === year && entry.month === month) {
+      storeMonthSalesCents += entry.totalSalesCents;
+      storeMonthSoldQuantity += entry.soldQuantity;
+      storeMonthLeftoverQuantity += entry.leftoverQuantity;
+    }
+  }
+
+  return {
+    clients: clientItems,
+    store: {
+      accumulatedSalesCents: storeAccumulatedSalesCents,
+      monthSalesCents: storeMonthSalesCents,
+      monthSoldQuantity: storeMonthSoldQuantity,
+      monthLeftoverQuantity: storeMonthLeftoverQuantity,
+      totalEntriesCount: storeDailyEntries.length,
+    },
+  };
+}
+
 export interface ClientFinancialSummary {
   monthSalesCents: number;
   monthExchangesCents: number;

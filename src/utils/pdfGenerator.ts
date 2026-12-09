@@ -13,10 +13,7 @@ import {
   getTodaySaoPauloISO,
   isFullMonthRange,
 } from './finance';
-import {
-  getCustomLogoDataUrl,
-  isDefaultLogoKnownBroken,
-} from '../components/BrandLogo';
+import { isDefaultLogoKnownBroken } from '../components/BrandLogo';
 
 interface LoadedLogo {
   dataUrl: string;
@@ -36,20 +33,6 @@ function measureImage(dataUrl: string): Promise<{ width: number; height: number 
 }
 
 async function loadLogoPreservingAspect(): Promise<LoadedLogo | null> {
-  const custom = getCustomLogoDataUrl();
-  if (custom) {
-    try {
-      const dims = await measureImage(custom);
-      const format =
-        custom.startsWith('data:image/jpeg') || custom.startsWith('data:image/jpg')
-          ? 'JPEG'
-          : 'PNG';
-      return { dataUrl: custom, format, width: dims.width, height: dims.height };
-    } catch {
-      return null;
-    }
-  }
-
   if (isDefaultLogoKnownBroken()) {
     return null;
   }

@@ -1,81 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { PADRONHARIA_LOGO_URL } from '../types/domain';
 
-const CUSTOM_LOGO_STORAGE_KEY = 'padronharia_custom_logo_v1';
-
-let defaultLogoKnownBroken = false;
-const logoListeners = new Set<() => void>();
-
-export function getCustomLogoDataUrl(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(CUSTOM_LOGO_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setCustomLogoDataUrl(dataUrl: string | null): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (dataUrl) {
-      window.localStorage.setItem(CUSTOM_LOGO_STORAGE_KEY, dataUrl);
-    } else {
-      window.localStorage.removeItem(CUSTOM_LOGO_STORAGE_KEY);
-    }
-  } catch {
-    // ignore storage quota errors
-  }
-  logoListeners.forEach((fn) => fn());
-}
+const brokenLogoUrls = new Set<string>();
 
 export function isDefaultLogoKnownBroken(): boolean {
-  return defaultLogoKnownBroken;
+  return brokenLogoUrls.has(PADRONHARIA_LOGO_URL);
 }
 
 interface BrandLogoProps {
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  src?: string;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'wideSm' | 'wide';
   className?: string;
   alt?: string;
 }
 
 const IMG_SIZE_MAP: Record<NonNullable<BrandLogoProps['size']>, string> = {
-  xs: 'h-6 w-auto max-w-[96px]',
-  sm: 'h-8 w-auto max-w-[120px]',
+  xs: 'h-8 w-auto max-w-[96px]',
+  sm: 'h-9 w-auto max-w-[120px]',
   md: 'h-12 w-auto max-w-[180px]',
   lg: 'h-16 w-auto max-w-[220px]',
   xl: 'h-28 sm:h-32 w-auto max-w-[280px]',
+  wideSm: 'h-11 sm:h-12 w-auto max-w-[240px]',
+  wide: 'h-12 w-auto max-w-[228px]',
 };
 
 const FALLBACK_SIZE_MAP: Record<NonNullable<BrandLogoProps['size']>, string> = {
-  xs: 'h-7 w-7 text-[11px] rounded-lg',
+  xs: 'h-8 w-8 text-[11px] rounded-lg',
   sm: 'h-9 w-9 text-xs rounded-xl',
   md: 'h-12 w-12 text-base rounded-2xl',
   lg: 'h-14 w-14 text-lg rounded-2xl',
   xl: 'h-24 w-24 text-3xl rounded-3xl',
+  wideSm: 'h-8 w-8 text-[11px] rounded-lg',
+  wide: 'h-9 w-9 text-xs rounded-xl',
 };
 
 export function BrandLogo({
+  src = PADRONHARIA_LOGO_URL,
   size = 'sm',
   className = '',
-  alt = 'Fechamento Padronharia',
+  alt = 'PamonhariaControl',
 }: BrandLogoProps) {
-  const [customSrc, setCustomSrc] = useState<string | null>(() => getCustomLogoDataUrl());
-  const [failed, setFailed] = useState<boolean>(() => !getCustomLogoDataUrl() && defaultLogoKnownBroken);
-
-  useEffect(() => {
-    const sync = () => {
-      const next = getCustomLogoDataUrl();
-      setCustomSrc(next);
-      setFailed(!next && defaultLogoKnownBroken);
-    };
-    logoListeners.add(sync);
-    return () => {
-      logoListeners.delete(sync);
-    };
-  }, []);
-
-  const src = customSrc || PADRONHARIA_LOGO_URL;
+  const [failedSrc, setFailedSrc] = useState<string | null>(() =>
+    brokenLogoUrls.has(src) ? src : null,
+  );
+  const failed = failedSrc === src || brokenLogoUrls.has(src);
 
   if (failed) {
     return (
@@ -83,7 +51,7 @@ export function BrandLogo({
         aria-label={alt}
         className={`inline-flex items-center justify-center shrink-0 bg-brand-800 font-display font-extrabold tracking-tight text-white shadow-xs ${FALLBACK_SIZE_MAP[size]} ${className}`}
       >
-        FP
+        PC
       </div>
     );
   }
@@ -94,11 +62,11 @@ export function BrandLogo({
       alt={alt}
       referrerPolicy="no-referrer"
       onLoad={() => {
-        if (!customSrc) defaultLogoKnownBroken = false;
+        brokenLogoUrls.delete(src);
       }}
       onError={() => {
-        if (!customSrc) defaultLogoKnownBroken = true;
-        setFailed(true);
+        brokenLogoUrls.add(src);
+        setFailedSrc(src);
       }}
       className={`object-contain shrink-0 ${IMG_SIZE_MAP[size]} ${className}`}
     />

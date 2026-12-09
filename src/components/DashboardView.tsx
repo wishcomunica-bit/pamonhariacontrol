@@ -11,6 +11,7 @@ import {
 import { useApp } from '../contexts/AppContext';
 import { ClientsSubTab, NavSection } from '../types/domain';
 import {
+  computeDashboardBreakdown,
   computeDashboardMetrics,
   formatCentsBRL,
   formatDateBR,
@@ -18,7 +19,6 @@ import {
   formatSignedCentsBRL,
   getCurrentMonthYearSaoPaulo,
 } from '../utils/finance';
-import { BrandLogo } from './BrandLogo';
 
 interface DashboardViewProps {
   onNavigate: (
@@ -28,7 +28,8 @@ interface DashboardViewProps {
 }
 
 export function DashboardView({ onNavigate }: DashboardViewProps) {
-  const { settings, clients, products, transactions, closingAdjustments } = useApp();
+  const { settings, clients, products, transactions, closingAdjustments, storeDailyEntries } =
+    useApp();
   const { month, year } = useMemo(() => getCurrentMonthYearSaoPaulo(), []);
 
   const metrics = useMemo(
@@ -42,6 +43,19 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         year,
       }),
     [clients, products, transactions, closingAdjustments, month, year],
+  );
+
+  const breakdown = useMemo(
+    () =>
+      computeDashboardBreakdown({
+        clients,
+        transactions,
+        adjustments: closingAdjustments,
+        storeDailyEntries,
+        month,
+        year,
+      }),
+    [clients, transactions, closingAdjustments, storeDailyEntries, month, year],
   );
 
   const clientNameById = useMemo(() => {
@@ -58,45 +72,122 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       {/* Main Grid: Hero Balance Card + Quick Actions on Desktop, Stacked on Mobile */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-5">
-          {/* Signature Emerald Balance Card */}
+          {/* Signature Green Summary Card */}
           <section
-            aria-label="Resumo financeiro principal"
+            aria-label="Resumo financeiro por cliente e loja física"
             className="balance-card-gradient rounded-3xl p-6 sm:p-7 text-white relative overflow-hidden shadow-sm"
           >
-            <svg
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-6 -bottom-6 h-40 w-40 text-white/[0.08]"
-              viewBox="0 0 120 120"
-              fill="currentColor"
-            >
-              <path d="M60 12L12 36v8h96v-8L60 12zm-36 40v36h14V52H24zm29 0v36h14V52H53zm29 0v36h14V52H82zM12 96v10h96V96H12z" />
-            </svg>
-
-            <div className="relative z-10 flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-medium text-emerald-100/90">
-                  {settings.companyName}
-                </p>
-                <p className="mt-0.5 text-sm text-emerald-50/80">{periodLabel}</p>
-              </div>
-              <div className="rounded-xl bg-white/95 p-1.5 shadow-sm flex items-center justify-center">
-                <BrandLogo size="xs" />
-              </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-white truncate">
+                {settings.companyName}
+              </p>
+              <p className="mt-0.5 text-xs font-medium text-white/85">{periodLabel}</p>
             </div>
 
-            <div className="relative z-10 mt-7 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-              <div>
-                <p className="text-xs font-medium text-emerald-100/90">Valor líquido acumulado</p>
-                <p className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">
-                  {formatCentsBRL(metrics.accumulatedNetCents)}
+            <div className="mt-6">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/20">
+                <p className="text-xs font-semibold text-white">
+                  Resumo líquido por cliente e loja física
+                </p>
+                <p className="text-[11px] font-medium text-white/85 whitespace-nowrap">
+                  Acumulado · Mês atual
                 </p>
               </div>
 
-              <div className="sm:text-right">
-                <p className="text-xs text-emerald-100/80">Líquido do mês atual</p>
-                <p className="mt-0.5 text-lg font-semibold tabular-nums text-white">
-                  {formatCentsBRL(metrics.monthNetCents)}
-                </p>
+              <div className="divide-y divide-white/15 max-h-[280px] overflow-y-auto">
+                {/* Resumo da Loja Física */}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('clients', { subTab: 'store' })}
+                  className="w-full py-3 px-2 rounded-xl flex items-center justify-between gap-3 text-left hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white">
+                      <Store className="h-4 w-4 text-white" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white truncate">
+                        Loja Física
+                      </p>
+                      <p className="text-xs text-white/85 truncate tabular-nums">
+                        {breakdown.store.totalEntriesCount === 0
+                          ? 'Sem vendas lançadas ainda'
+                          : `${breakdown.store.monthSoldQuantity} vendidos · ${breakdown.store.monthLeftoverQuantity} sobras no mês`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 text-right">
+                    <div>
+                      <p className="text-base sm:text-lg font-extrabold tracking-tight tabular-nums text-white">
+                        {formatCentsBRL(breakdown.store.accumulatedSalesCents)}
+                      </p>
+                      <p className="text-[11px] font-medium tabular-nums text-white/85">
+                        Mês: {formatCentsBRL(breakdown.store.monthSalesCents)}
+                      </p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
+                  </div>
+                </button>
+
+                {/* Resumo individual de cada cliente */}
+                {breakdown.clients.length === 0 ? (
+                  <div className="py-4 px-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <p className="text-xs font-medium text-white/90">
+                      Nenhum cliente cadastrado ainda. Cadastre um cliente para acompanhar o resumo
+                      individual aqui.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigate('clients', { openNewModal: true, subTab: 'clients' })
+                      }
+                      className="min-h-[38px] rounded-xl bg-white/15 border border-white/30 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/25 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+                    >
+                      Cadastrar cliente
+                    </button>
+                  </div>
+                ) : (
+                  breakdown.clients.map((item) => (
+                    <button
+                      key={item.clientId}
+                      type="button"
+                      onClick={() => onNavigate('clients', { clientId: item.clientId })}
+                      className="w-full py-3 px-2 rounded-xl flex items-center justify-between gap-3 text-left hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-xs font-bold text-white">
+                          {item.clientName.slice(0, 2).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-white truncate">
+                            {item.clientName}
+                          </p>
+                          <p className="text-xs text-white/85 truncate tabular-nums">
+                            {item.transactionCount === 0
+                              ? 'Sem lançamentos'
+                              : item.monthExchangesCents > 0
+                                ? `Vendas ${formatCentsBRL(item.monthSalesCents)} · Trocas -${formatCentsBRL(item.monthExchangesCents)}`
+                                : `${item.transactionCount} ${item.transactionCount === 1 ? 'lançamento' : 'lançamentos'}`}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 text-right">
+                        <div>
+                          <p className="text-base sm:text-lg font-extrabold tracking-tight tabular-nums text-white">
+                            {formatCentsBRL(item.accumulatedNetCents)}
+                          </p>
+                          <p className="text-[11px] font-medium tabular-nums text-white/85">
+                            Mês: {formatCentsBRL(item.monthNetCents)}
+                          </p>
+                        </div>
+                        <ChevronRight
+                          className="h-4 w-4 text-white shrink-0"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           </section>

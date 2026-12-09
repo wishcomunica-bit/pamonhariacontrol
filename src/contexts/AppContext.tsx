@@ -27,6 +27,7 @@ import {
   finalizeMonthlyClosingDoc,
   generateSafeId,
   reopenMonthlyClosingDoc,
+  resetOwnerOperationalData,
   subscribeOwnerCollections,
   updateClientDoc,
   updateCompanySettingsDoc,
@@ -220,6 +221,7 @@ interface AppContextValue {
     },
   ) => Promise<void>;
   removeStoreDailyEntry: (entry: StoreDailyEntry) => Promise<void>;
+  resetAllOperationalData: () => Promise<number>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -1340,6 +1342,61 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [logAction, notify, sandboxMode, user],
   );
 
+  const resetAllOperationalData = useCallback(async (): Promise<number> => {
+    if (!user) throw new Error('Sessão expirada.');
+    if (sandboxMode) {
+      const count =
+        monthlyClosings.length +
+        closingAdjustments.length +
+        transactions.length +
+        clientPrices.length +
+        storeDailyEntries.length +
+        storeProducts.length +
+        clients.length +
+        products.length;
+      setMonthlyClosings([]);
+      setClosingAdjustments([]);
+      setTransactions([]);
+      setClientPrices([]);
+      setStoreDailyEntries([]);
+      setStoreProducts([]);
+      setClients([]);
+      setProducts([]);
+      appendSandboxAudit(
+        'RESET_ALL_DATA',
+        'system',
+        user.uid,
+        `Base operacional zerada (${count} registros removidos).`,
+      );
+      notify('success', 'Todos os dados de clientes, produtos e lançamentos foram zerados.');
+      return count;
+    }
+
+    const deletedCount = await resetOwnerOperationalData(user.uid);
+    await logAction(
+      'RESET_ALL_DATA',
+      'system',
+      user.uid,
+      `Base operacional zerada (${deletedCount} registros removidos).`,
+    );
+    notify('success', 'Plataforma zerada com sucesso. Você pode iniciar os novos cadastros.');
+    return deletedCount;
+  }, [
+    appendSandboxAudit,
+    clientPrices.length,
+    clients.length,
+    closingAdjustments.length,
+    logAction,
+    monthlyClosings.length,
+    notify,
+    products.length,
+    sandboxMode,
+    storeDailyEntries.length,
+    storeProducts.length,
+    transactions.length,
+    user,
+  ]);
+
   const value: AppContextValue = {
     authReady,
     user,
@@ -1383,6 +1440,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addStoreDailyEntriesBatch,
     editStoreDailyEntry,
     removeStoreDailyEntry,
+    resetAllOperationalData,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Check, FileText, History, LogOut, QrCode, ShieldCheck } from 'lucide-react';
+import {
+  Building2,
+  Check,
+  FileText,
+  History,
+  LogOut,
+  QrCode,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { FIELD_LIMITS } from '../types/domain';
 import { formatDateTimeBR } from '../utils/finance';
@@ -8,7 +17,23 @@ import { ConfirmDialog } from './ConfirmDialog';
 type SettingsTab = 'general' | 'company';
 
 export function SettingsView() {
-  const { user, settings, auditLogs, saveCompanySettings, logout } = useApp();
+  const {
+    user,
+    settings,
+    clients,
+    products,
+    clientPrices,
+    transactions,
+    monthlyClosings,
+    closingAdjustments,
+    storeProducts,
+    storeDailyEntries,
+    auditLogs,
+    saveCompanySettings,
+    resetAllOperationalData,
+    logout,
+    notify,
+  } = useApp();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('general');
   const [companyName, setCompanyName] = useState(settings.companyName);
@@ -16,8 +41,20 @@ export function SettingsView() {
   const [address, setAddress] = useState(settings.address);
   const [pixKey, setPixKey] = useState(settings.pixKey);
   const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const totalOperationalRecords =
+    clients.length +
+    products.length +
+    clientPrices.length +
+    transactions.length +
+    monthlyClosings.length +
+    closingAdjustments.length +
+    storeProducts.length +
+    storeDailyEntries.length;
 
   useEffect(() => {
     setCompanyName(settings.companyName);
@@ -130,14 +167,30 @@ export function SettingsView() {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setConfirmLogout(true)}
-              className="min-h-[44px] px-4 py-2.5 inline-flex items-center gap-2 rounded-xl border border-red-200 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
-            >
-              <LogOut className="h-4 w-4" />
-              Encerrar sessão
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmLogout(true)}
+                className="min-h-[44px] px-4 py-2.5 inline-flex items-center gap-2 rounded-xl border border-red-200 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
+              >
+                <LogOut className="h-4 w-4" />
+                Encerrar sessão
+              </button>
+
+              <button
+                type="button"
+                disabled={resetting || totalOperationalRecords === 0}
+                onClick={() => setConfirmReset(true)}
+                className="min-h-[44px] px-4 py-2.5 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-45 transition-colors"
+              >
+                <Trash2 className="h-4 w-4" />
+                {resetting
+                  ? 'Zerando dados...'
+                  : totalOperationalRecords === 0
+                    ? 'Plataforma zerada (0 registros)'
+                    : `Zerar dados cadastrados (${totalOperationalRecords})`}
+              </button>
+            </div>
           </section>
 
           {/* Registro de alterações */}
@@ -281,7 +334,7 @@ export function SettingsView() {
               <FileText className="h-4 w-4 text-brand-800 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
                 Nome da empresa, CNPJ e endereço são exibidos no cabeçalho do PDF de fechamento, e
-                a chave PIX aparece em destaque logo abaixo do valor total a pagar.
+                a chave PIX aparece logo abaixo do valor total.
               </span>
             </div>
 
@@ -316,6 +369,27 @@ export function SettingsView() {
           await logout();
         }}
         onCancel={() => setConfirmLogout(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmReset}
+        title="Zerar todos os dados cadastrados?"
+        description="Esta ação apaga permanentemente todos os clientes, produtos, tabelas de preços, lançamentos, registros da loja física e fechamentos salvos. As informações da sua empresa (nome, CNPJ, endereço e PIX) serão mantidas."
+        confirmLabel={resetting ? 'Apagando...' : 'Zerar plataforma'}
+        tone="danger"
+        busy={resetting}
+        onConfirm={async () => {
+          setResetting(true);
+          try {
+            await resetAllOperationalData();
+            setConfirmReset(false);
+          } catch (err) {
+            notify('error', err instanceof Error ? err.message : 'Erro ao zerar dados.');
+          } finally {
+            setResetting(false);
+          }
+        }}
+        onCancel={() => setConfirmReset(false)}
       />
     </div>
   );

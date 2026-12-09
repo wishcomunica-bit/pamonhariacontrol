@@ -395,3 +395,100 @@ test('TESTE 10 — Loja física calcula vendas, sobras e aproveitamento diário 
   assert.equal(summary.dailyGroups.length, 1);
   assert.equal(summary.dailyGroups[0].entries.length, 2);
 });
+
+test('TESTE 11 — Resumo do painel separa valor líquido acumulado por cliente e loja física', async () => {
+  const { computeDashboardBreakdown } = await import('./finance');
+
+  const txs: Transaction[] = [
+    // Cliente 01: Novembro R$ 100,00 + Dezembro R$ 60,00 - Troca Dezembro R$ 9,00 = Acumulado R$ 151,00 | Mês R$ 51,00
+    { id: 'b1', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-11-20', year: 2026, month: 11, quantity: 20, unitPriceCents: 500, totalCents: 10000, type: 'sale', notes: '', createdAt: 1, updatedAt: 1 },
+    { id: 'b2', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-05', year: 2026, month: 12, quantity: 20, unitPriceCents: 300, totalCents: 6000, type: 'sale', notes: '', createdAt: 2, updatedAt: 2 },
+    { id: 'b3', ownerId: OWNER, clientId: 'cli_01', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-06', year: 2026, month: 12, quantity: 3, unitPriceCents: 300, totalCents: 900, type: 'exchange', notes: '', createdAt: 3, updatedAt: 3 },
+    // Cliente 02: Dezembro R$ 35,00
+    { id: 'b4', ownerId: OWNER, clientId: 'cli_02', productId: 'p_quente', productNameSnapshot: 'Pamonha quente', unitSnapshot: 'un', date: '2026-12-07', year: 2026, month: 12, quantity: 10, unitPriceCents: 350, totalCents: 3500, type: 'sale', notes: '', createdAt: 4, updatedAt: 4 },
+  ];
+
+  const adjustments: ClosingAdjustment[] = [
+    {
+      id: 'adj_b1',
+      ownerId: OWNER,
+      closingId: buildClosingId('cli_02', 2026, 12),
+      clientId: 'cli_02',
+      month: 12,
+      year: 2026,
+      type: 'financial_adjustment',
+      productId: '',
+      productName: '',
+      description: 'Taxa de entrega',
+      quantity: 1,
+      unitPriceCents: 500,
+      totalCents: 500,
+      createdAt: 5,
+      updatedAt: 5,
+    },
+  ];
+
+  const storeEntries = [
+    {
+      id: 'se_1',
+      ownerId: OWNER,
+      storeProductId: 'sp_1',
+      productNameSnapshot: 'Pamonha Doce',
+      unitSnapshot: 'un',
+      date: '2026-11-28',
+      year: 2026,
+      month: 11,
+      soldQuantity: 10,
+      leftoverQuantity: 2,
+      unitPriceCents: 1000,
+      totalSalesCents: 10000,
+      notes: '',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'se_2',
+      ownerId: OWNER,
+      storeProductId: 'sp_1',
+      productNameSnapshot: 'Pamonha Doce',
+      unitSnapshot: 'un',
+      date: '2026-12-08',
+      year: 2026,
+      month: 12,
+      soldQuantity: 12,
+      leftoverQuantity: 3,
+      unitPriceCents: 1000,
+      totalSalesCents: 12000,
+      notes: '',
+      createdAt: 2,
+      updatedAt: 2,
+    },
+  ];
+
+  const breakdown = computeDashboardBreakdown({
+    clients: sampleClients,
+    transactions: txs,
+    adjustments,
+    storeDailyEntries: storeEntries,
+    month: 12,
+    year: 2026,
+  });
+
+  assert.equal(breakdown.clients.length, 2);
+  assert.equal(breakdown.clients[0].clientId, 'cli_01');
+  assert.equal(breakdown.clients[0].accumulatedNetCents, 15100);
+  assert.equal(breakdown.clients[0].monthNetCents, 5100);
+  assert.equal(breakdown.clients[0].transactionCount, 3);
+
+  assert.equal(breakdown.clients[1].clientId, 'cli_02');
+  assert.equal(breakdown.clients[1].accumulatedNetCents, 4000);
+  assert.equal(breakdown.clients[1].monthNetCents, 4000);
+  assert.equal(breakdown.clients[1].transactionCount, 1);
+
+  assert.equal(breakdown.store.accumulatedSalesCents, 22000);
+  assert.equal(breakdown.store.monthSalesCents, 12000);
+  assert.equal(breakdown.store.monthSoldQuantity, 12);
+  assert.equal(breakdown.store.monthLeftoverQuantity, 3);
+  assert.equal(breakdown.store.totalEntriesCount, 2);
+});
+

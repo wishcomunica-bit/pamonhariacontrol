@@ -36,6 +36,10 @@
   background: linear-gradient(132deg, #0A5330 0%, #127E47 52%, #22BA62 100%);
 }
 
+.balance-card-yellow {
+  background: linear-gradient(135deg, #E8A600 0%, #DA9200 54%, #C47D00 100%);
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

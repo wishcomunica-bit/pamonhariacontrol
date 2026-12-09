@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -1093,4 +1094,41 @@ export async function deleteStoreDailyEntryDoc(entryId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `storeDailyEntries/${entryId}`);
   }
+}
+
+/**
+ * Deletes all operational records (closings, adjustments, transactions, prices,
+ * store entries, store products, clients, and products) belonging to the user
+ * in a Firestore-rule-safe order (monthlyClosings first so periods are unlocked).
+ * Preserves user profile and company settings.
+ */
+export async function resetOwnerOperationalData(uid: string): Promise<number> {
+  const orderedCollections = [
+    'monthlyClosings',
+    'closingAdjustments',
+    'transactions',
+    'clientPrices',
+    'storeDailyEntries',
+    'storeProducts',
+    'clients',
+    'products',
+  ] as const;
+
+  let deletedCount = 0;
+
+  for (const colName of orderedCollections) {
+    try {
+      const snap = await getDocs(query(collection(db, colName), where('ownerId', '==', uid)));
+      const docs = snap.docs;
+      for (let i = 0; i < docs.length; i += 20) {
+        const chunk = docs.slice(i, i + 20);
+        await Promise.all(chunk.map((d) => deleteDoc(d.ref)));
+        deletedCount += chunk.length;
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, colName);
+    }
+  }
+
+  return deletedCount;
 }
